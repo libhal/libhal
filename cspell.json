@@ -46,6 +46,7 @@
     "Khalil",
     "libhal",
     "malloc",
+    "microcontroller",
     "NDEBUG",
     "nodiscard",
     "noexcept",
