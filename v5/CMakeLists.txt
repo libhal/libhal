@@ -68,6 +68,7 @@ libhal_add_tests(libhal
         i2c
         spi
         serial
+        pwm
         containers
         sensors
         pimpl
