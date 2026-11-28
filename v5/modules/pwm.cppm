@@ -256,15 +256,18 @@ public:
   };
 
   /// @return iterator - at the first channel
-  [[nodiscard]] constexpr iterator begin() const noexcept
+  [[nodiscard]] constexpr iterator begin(this pwm16_channel_view p_self
+                                         [[clang::lifetimebound]]) noexcept
   {
-    return { &*m_pwm, m_first };
+    return { &*p_self.m_pwm, p_self.m_first };
   }
 
   /// @return iterator - just past the last channel
-  [[nodiscard]] constexpr iterator end() const noexcept
+  [[nodiscard]] constexpr iterator end(this pwm16_channel_view p_self
+                                       [[clang::lifetimebound]]) noexcept
   {
-    return { &*m_pwm, static_cast<u16>(m_first + m_count) };
+    return { &*p_self.m_pwm,
+             static_cast<u16>(p_self.m_first + p_self.m_count) };
   }
 
   /// @return std::size_t - the number of channels
@@ -280,12 +283,15 @@ public:
    * @return pwm16_channel - the channel
    * @throws hal::argument_out_of_domain - if `p_index` is `size()` or more
    */
-  [[nodiscard]] pwm16_channel operator[](std::size_t p_index) const
+  [[nodiscard]] pwm16_channel operator[](this pwm16_channel_view p_self
+                                         [[clang::lifetimebound]],
+                                         std::size_t p_index)
   {
-    if (p_index >= m_count) {
-      throw_channel_out_of_range(this);
+    if (p_index >= p_self.m_count) {
+      throw_channel_out_of_range(&*p_self.m_pwm);
     }
-    return make_channel(*m_pwm, static_cast<u16>(m_first + p_index));
+    return make_channel(*p_self.m_pwm,
+                        static_cast<u16>(p_self.m_first + p_index));
   }
 
   /**
@@ -295,9 +301,10 @@ public:
    * @return pwm16_channel_view - the channels
    */
   [[nodiscard]] constexpr pwm16_channel_view first(
-    std::size_t p_count) const noexcept
+    this pwm16_channel_view p_self [[clang::lifetimebound]],
+    std::size_t p_count) noexcept
   {
-    return subspan(0, p_count);
+    return p_self.subspan(0, p_count);
   }
 
   /**
@@ -306,11 +313,12 @@ public:
    * @param p_count - how many
    * @return pwm16_channel_view - the channels
    */
-  [[nodiscard]] constexpr pwm16_channel_view last(
-    std::size_t p_count) const noexcept
+  [[nodiscard]] constexpr pwm16_channel_view last(this pwm16_channel_view p_self
+                                                  [[clang::lifetimebound]],
+                                                  std::size_t p_count) noexcept
   {
-    auto const count = std::min<std::size_t>(p_count, m_count);
-    return subspan(m_count - count, count);
+    auto const count = std::min<std::size_t>(p_count, p_self.m_count);
+    return p_self.subspan(p_self.m_count - count, count);
   }
 
   /**
@@ -323,13 +331,14 @@ public:
    * @return pwm16_channel_view - the channels
    */
   [[nodiscard]] constexpr pwm16_channel_view subspan(
+    this pwm16_channel_view p_self [[clang::lifetimebound]],
     std::size_t p_offset,
-    std::size_t p_count) const noexcept
+    std::size_t p_count) noexcept
   {
-    auto const offset = std::min<std::size_t>(p_offset, m_count);
-    auto const count = std::min<std::size_t>(p_count, m_count - offset);
-    return { *m_pwm,
-             { .first = static_cast<u8>(m_first + offset),
+    auto const offset = std::min<std::size_t>(p_offset, p_self.m_count);
+    auto const count = std::min<std::size_t>(p_count, p_self.m_count - offset);
+    return { *p_self.m_pwm,
+             { .first = static_cast<u8>(p_self.m_first + offset),
                .count = static_cast<u8>(count) } };
   }
 
