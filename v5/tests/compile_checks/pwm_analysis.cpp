@@ -88,13 +88,14 @@ void use_in_scope()
   // Channels and views kept from a temporary view stay tied to the pwm
   auto const channel = pwm.channels()[0];
   auto const pair = pwm.channels().first(2);
-  channel.duty_cycle(1);
-  pair.duty_cycles(std::array<hal::u16, 2>{ 1, 2 });
+  channel.duty_cycle(hal::upercent16(1));
+  pair.duty_cycles(
+    std::array<hal::upercent16, 2>{ hal::upercent16(1), hal::upercent16(2) });
   for (auto const each : pwm.channels()) {
-    each.duty_cycle(0);
+    each.duty_cycle(hal::upercent16(0));
   }
   servo const arm(pwm.channels()[3]);
-  arm.position(5);
+  arm.position(hal::upercent16(5));
 }
 
 hal::pwm16_channel channel_of_static_ref()

@@ -57,10 +57,15 @@ public:
    *   only go in one direction, this function should clamp the power applied to
    *   0%.
    *
-   * @param p_power - Percentage of power to apply to the motor from -32768 to
-   * 32767 which is -100% to 100% power, respectively.
+   * ```cpp
+   * motor.power(-0.5f);                       // 50% backward
+   * motor.power(hal::scale{ adc, 0, 4095 });  // 0 is -100%, 4095 is 100%
+   * motor.power(hal::spercent16(raw));        // already scaled
+   * ```
+   *
+   * @param p_power - -100% to 100% power; see `hal::spercent`
    */
-  void power(i16 p_power)
+  void power(spercent16 p_power)
   {
     driver_power(p_power);
   }
@@ -69,6 +74,6 @@ protected:
   ~motor() = default;
 
 private:
-  virtual void driver_power(i16 p_power) = 0;
+  virtual void driver_power(spercent16 p_power) = 0;
 };
 }  // namespace hal::inline v5

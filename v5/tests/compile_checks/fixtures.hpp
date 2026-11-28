@@ -265,7 +265,7 @@ private:
   {
     return 20'000 * mp_units::si::hertz;
   }
-  void driver_duty_cycle(hal::u8, hal::u16) override
+  void driver_duty_cycle(hal::u8, hal::upercent16) override
   {
   }
 };
@@ -278,7 +278,7 @@ public:
     : m_channel(p_channel)
   {
   }
-  void position(hal::u16 p_duty_cycle) const
+  void position(hal::upercent16 p_duty_cycle) const
   {
     m_channel.duty_cycle(p_duty_cycle);
   }

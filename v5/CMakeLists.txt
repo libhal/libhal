@@ -69,6 +69,7 @@ libhal_add_tests(libhal
         spi
         serial
         pwm
+        units
         containers
         sensors
         pimpl
@@ -90,4 +91,5 @@ libhal_add_compile_checks(libhal
         tests/compile_checks/spi_rejects.cpp
         tests/compile_checks/spi_analysis.cpp
         tests/compile_checks/pwm_analysis.cpp
+        tests/compile_checks/units_rejects.cpp
 )
