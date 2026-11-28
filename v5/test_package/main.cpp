@@ -34,18 +34,28 @@ private:
   hal::u64 m_uptime = 0;
 };
 
-class test_pwm : public hal::pwm16_channel
+class test_pwm final : public hal::pwm16
 {
 private:
-  hal::hertz driver_frequency() final
+  hal::u8 driver_channel_count() final
+  {
+    return 1;
+  }
+
+  void driver_frequency(hal::hertz) final
+  {
+  }
+
+  hal::hertz driver_read_frequency() final
   {
     using namespace mp_units::si::unit_symbols;
     return 10 * kHz;
   }
 
-  void driver_duty_cycle(hal::u16 p_duty_cycle) final
+  void driver_duty_cycle(hal::u8 p_channel, hal::u16 p_duty_cycle) final
   {
-    std::println("duty cycle = {}/{}", p_duty_cycle, (1 << 16) - 1);
+    std::println(
+      "channel {} duty cycle = {}/{}", p_channel, p_duty_cycle, (1 << 16) - 1);
   }
 };
 
@@ -58,10 +68,11 @@ int main()
     auto const pwm_frequency_int =
       pwm.frequency().numerical_value_in(mp_units::si::hertz);
     std::println("PWM frequency = {}", pwm_frequency_int);
-    pwm.duty_cycle(1 << 15);
-    pwm.duty_cycle(1 << 14);
-    pwm.duty_cycle(1 << 13);
-    pwm.duty_cycle(1 << 12);
+    auto const channel = pwm.channels()[0];
+    channel.duty_cycle(1 << 15);
+    channel.duty_cycle(1 << 14);
+    channel.duty_cycle(1 << 13);
+    channel.duty_cycle(1 << 12);
 
     auto const clock_frequency_int =
       clock.frequency().numerical_value_in(mp_units::si::hertz);

@@ -244,3 +244,47 @@ private:
   {
   }
 };
+
+// ---- hal:pwm ---------------------------------------------------------------
+
+struct fake_pwm16 final : hal::pwm16
+{
+  fake_pwm16() = default;
+  fake_pwm16(fake_pwm16 const&) = delete;
+  fake_pwm16& operator=(fake_pwm16 const&) = delete;
+
+private:
+  hal::u8 driver_channel_count() override
+  {
+    return 4;
+  }
+  void driver_frequency(hal::hertz) override
+  {
+  }
+  hal::hertz driver_read_frequency() override
+  {
+    return 20'000 * mp_units::si::hertz;
+  }
+  void driver_duty_cycle(hal::u8, hal::u16) override
+  {
+  }
+};
+
+/// A driver that keeps one channel
+class servo
+{
+public:
+  explicit servo(hal::pwm16_channel p_channel [[clang::lifetimebound]])
+    : m_channel(p_channel)
+  {
+  }
+  void position(hal::u16 p_duty_cycle) const
+  {
+    m_channel.duty_cycle(p_duty_cycle);
+  }
+
+private:
+  hal::pwm16_channel m_channel;
+};
+
+inline fake_pwm16 g_pwm;
