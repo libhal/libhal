@@ -170,7 +170,36 @@ private:
 };
 
 /**
+ * @brief How many counts of a rotation sensor make how many turns
+ *
+ * A ratio, so every sensor's scale is exact, including ranges that aren't a
+ * whole number of counts per turn:
+ *
+ * - A 1,000-line quadrature encoder, counting every edge: 4,000 counts in 1
+ *   turn, `{ .counts = 4'000, .revolutions = 1 }`.
+ * - A 14-bit absolute magnetic encoder: `{ .counts = 16'384, .revolutions = 1
+ * }`.
+ * - A 12-bit potentiometer that turns 270 degrees: 4,096 counts in 3/4 of a
+ *   turn, `{ .counts = 16'384, .revolutions = 3 }`.
+ *
+ * Both are at least 1 in any scale a sensor returns.
+ */
+export struct rotation_scale
+{
+  /// The number of counts in `revolutions` turns
+  u32 counts;
+  /// The number of turns that `counts` counts make
+  u32 revolutions;
+};
+
+/**
  * @brief Rotation measuring hardware abstraction interface
+ *
+ * A rotation sensor reports its position as a count, and its scale as how
+ * many counts make how many turns. Counts are exact and keep all of the
+ * sensor's resolution, however far it turns. Converting them, to revolutions
+ * as a `float` with `hal::to_revolutions()` or to anything else, is left to
+ * the application, which knows what precision it needs.
  *
  * Examples of rotary encoder are:
  *
@@ -204,7 +233,9 @@ private:
  * angle that can be reported is a fixed amount for the device. Infinite means
  * that the encoder can continue rotating and adding more to its angle reading
  * forever. Infinite rotation sensors tend to not have a physical stop that
- * limits how much they can be rotated.
+ * limits how much they can be rotated. A finite sensor's count stays within
+ * its range, such as 0 to 4,095 for a 12-bit potentiometer; an infinite
+ * sensor's count is signed and never wraps.
  *
  * Examples of finite rotation sensors are:
  *
@@ -230,21 +261,56 @@ export class rotation_sensor
 {
 public:
   /**
-   * @brief Read the current angle measured by the device
+   * @brief Read the current position, in counts
    *
-   * @return revolutions - measured rotation angle in revolutions
+   * @return i64 - counts from the sensor's zero. `scale()` says how many make
+   * how many turns.
    */
-  [[nodiscard]] revolutions read()
+  [[nodiscard]] i64 read()
   {
     return driver_read();
+  }
+
+  /**
+   * @brief How many counts make how many turns
+   *
+   * Never changes for the life of the sensor, so callers can read it once and
+   * keep it.
+   *
+   * @return rotation_scale - the sensor's scale
+   */
+  [[nodiscard]] rotation_scale scale()
+  {
+    return driver_scale();
   }
 
 protected:
   ~rotation_sensor() = default;
 
 private:
-  virtual revolutions driver_read() = 0;
+  virtual i64 driver_read() = 0;
+  virtual rotation_scale driver_scale() = 0;
 };
+
+/**
+ * @brief Convert a rotation sensor's count to revolutions
+ *
+ * A `float` keeps 24 bits, so past 16,777,216 counts the result loses whole
+ * counts; keep the count for anything that must stay exact, such as odometry.
+ *
+ * @param p_position - a count from `hal::rotation_sensor::read()`
+ * @param p_scale - the sensor's `hal::rotation_sensor::scale()`
+ * @return revolutions - the position in turns
+ */
+export [[nodiscard]] constexpr revolutions to_revolutions(
+  i64 p_position,
+  rotation_scale p_scale)
+{
+  auto const turns =
+    (static_cast<float>(p_position) * static_cast<float>(p_scale.revolutions)) /
+    static_cast<float>(p_scale.counts);
+  return turns * mp_units::angular::revolution;
+}
 
 /**
  * @brief Acceleration sensing hardware abstraction interface.
