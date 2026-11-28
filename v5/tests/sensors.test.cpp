@@ -163,12 +163,18 @@ void angular_velocity_sensor_test() noexcept
 class test_rotation_sensor : public hal::rotation_sensor
 {
 public:
-  hal::revolutions returned_value = 45.0f * rev;
+  hal::i64 returned_value = 0;
+  hal::rotation_scale returned_scale{ .counts = 4'000, .revolutions = 1 };
 
 private:
-  hal::revolutions driver_read() override
+  hal::i64 driver_read() override
   {
     return returned_value;
+  }
+
+  hal::rotation_scale driver_scale() override
+  {
+    return returned_scale;
   }
 };
 
@@ -179,13 +185,40 @@ void rotation_sensor_test() noexcept
   "rotation_sensor::read() returns value from driver"_test = [&]() {
     // Setup
     test_rotation_sensor test;
-    test.returned_value = 0.75f * rev;
+    test.returned_value = -123'456'789'012;
 
     // Exercise
-    auto result = test.read();
+    auto const result = test.read();
 
     // Verify
-    expect((0.75f * rev) == result);
+    expect(that % -123'456'789'012 == result);
+  };
+
+  "rotation_sensor::scale() returns scale from driver"_test = [&]() {
+    // Setup
+    test_rotation_sensor test;
+    test.returned_scale = { .counts = 16'384, .revolutions = 3 };
+
+    // Exercise
+    auto const result = test.scale();
+
+    // Verify
+    expect(that % 16'384 == result.counts);
+    expect(that % 3 == result.revolutions);
+  };
+
+  "to_revolutions() converts counts with the scale"_test = [&]() {
+    // Setup
+    constexpr hal::rotation_scale encoder{ .counts = 4'000, .revolutions = 1 };
+    constexpr hal::rotation_scale potentiometer{ .counts = 16'384,
+                                                 .revolutions = 3 };
+
+    // Exercise + Verify
+    expect((2.5f * rev) == hal::to_revolutions(10'000, encoder));
+    expect((-0.25f * rev) == hal::to_revolutions(-1'000, encoder));
+    // Full scale of a 12-bit, 270 degree potentiometer: 3/4 of a turn
+    expect((0.75f * rev) == hal::to_revolutions(4'096, potentiometer));
+    static_assert(hal::to_revolutions(0, encoder) == (0.0f * rev));
   };
 }
 
