@@ -52,20 +52,24 @@ private:
     return 20'000 * si::hertz;
   }
 
-  void driver_duty_cycle(hal::u8 p_channel, hal::u16 p_duty_cycle) override
+  void driver_duty_cycle(hal::u8 p_channel,
+                         hal::upercent16 p_duty_cycle) override
   {
     single_writes.push_back(p_channel);
-    duty_cycles.at(p_channel) = p_duty_cycle;
+    duty_cycles.at(p_channel) = p_duty_cycle.value();
   }
 
-  void driver_duty_cycles(hal::u8 p_first,
-                          std::span<hal::u16 const> p_duty_cycles) override
+  void driver_duty_cycles(
+    hal::u8 p_first,
+    std::span<hal::upercent16 const> p_duty_cycles) override
   {
-    batches.push_back(
-      { .first = p_first,
-        .duty_cycles = { p_duty_cycles.begin(), p_duty_cycles.end() } });
+    batch recorded{ .first = p_first, .duty_cycles = {} };
+    for (auto const each : p_duty_cycles) {
+      recorded.duty_cycles.push_back(each.value());
+    }
+    batches.push_back(recorded);
     for (std::size_t index = 0; index < p_duty_cycles.size(); index++) {
-      duty_cycles.at(p_first + index) = p_duty_cycles[index];
+      duty_cycles.at(p_first + index) = p_duty_cycles[index].value();
     }
   }
 };
@@ -92,10 +96,11 @@ private:
     return 50 * si::hertz;
   }
 
-  void driver_duty_cycle(hal::u8 p_channel, hal::u16 p_duty_cycle) override
+  void driver_duty_cycle(hal::u8 p_channel,
+                         hal::upercent16 p_duty_cycle) override
   {
     single_writes.push_back(p_channel);
-    duty_cycles.at(p_channel) = p_duty_cycle;
+    duty_cycles.at(p_channel) = p_duty_cycle.value();
   }
 };
 
@@ -121,7 +126,7 @@ void pwm_test()
     auto const channel = pwm.channels()[2];
 
     // Exercise
-    channel.duty_cycle(32'768);
+    channel.duty_cycle(hal::upercent16(32'768));
 
     // Verify
     expect(that % 32'768 == pwm.duty_cycles[2]);
@@ -136,7 +141,7 @@ void pwm_test()
 
     // Exercise
     for (auto const channel : pwm.channels().subspan(1, 2)) {
-      channel.duty_cycle(value);
+      channel.duty_cycle(hal::upercent16(value));
       value += 100;
     }
 
@@ -182,7 +187,7 @@ void pwm_test()
     fake_pwm16 pwm;
 
     // Exercise
-    pwm.channels().last(1)[0].duty_cycle(9);
+    pwm.channels().last(1)[0].duty_cycle(hal::upercent16(9));
 
     // Verify
     expect(that % 9 == pwm.duty_cycles[3]);
@@ -195,8 +200,8 @@ void pwm_test()
     hal::pwm16_channel const copy = first;
 
     // Exercise
-    first.duty_cycle(100);
-    copy.duty_cycle(200);
+    first.duty_cycle(hal::upercent16(100));
+    copy.duty_cycle(hal::upercent16(200));
 
     // Verify
     expect(that % 200 == pwm.duty_cycles[1]);
@@ -226,7 +231,9 @@ void pwm_test()
     // Setup
     fake_pwm16 pwm;
     auto const phases = pwm.channels().subspan(1, 3);
-    std::array<hal::u16, 3> const duty_cycles{ 10, 20, 30 };
+    std::array<hal::upercent16, 3> const duty_cycles{ hal::upercent16(10),
+                                                      hal::upercent16(20),
+                                                      hal::upercent16(30) };
 
     // Exercise
     phases.duty_cycles(duty_cycles);
@@ -245,7 +252,10 @@ void pwm_test()
   "the shorter of the view and the duty cycles decides how many"_test = []() {
     // Setup
     fake_pwm16 pwm;
-    std::array<hal::u16, 4> const duty_cycles{ 1, 2, 3, 4 };
+    std::array<hal::upercent16, 4> const duty_cycles{ hal::upercent16(1),
+                                                      hal::upercent16(2),
+                                                      hal::upercent16(3),
+                                                      hal::upercent16(4) };
 
     // Exercise
     pwm.channels().first(2).duty_cycles(duty_cycles);
@@ -265,7 +275,8 @@ void pwm_test()
     fake_pwm16 pwm;
 
     // Exercise
-    pwm.channels().subspan(0, 0).duty_cycles(std::array<hal::u16, 1>{ 5 });
+    pwm.channels().subspan(0, 0).duty_cycles(
+      std::array<hal::upercent16, 1>{ hal::upercent16(5) });
 
     // Verify
     expect(that % 0 == pwm.batches.size());
@@ -275,7 +286,8 @@ void pwm_test()
   "the default batch write sets channels one at a time"_test = []() {
     // Setup
     plain_pwm16 pwm;
-    std::array<hal::u16, 2> const duty_cycles{ 11, 22 };
+    std::array<hal::upercent16, 2> const duty_cycles{ hal::upercent16(11),
+                                                      hal::upercent16(22) };
 
     // Exercise
     pwm.channels().duty_cycles(duty_cycles);

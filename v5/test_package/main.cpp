@@ -52,10 +52,12 @@ private:
     return 10 * kHz;
   }
 
-  void driver_duty_cycle(hal::u8 p_channel, hal::u16 p_duty_cycle) final
+  void driver_duty_cycle(hal::u8 p_channel, hal::upercent16 p_duty_cycle) final
   {
-    std::println(
-      "channel {} duty cycle = {}/{}", p_channel, p_duty_cycle, (1 << 16) - 1);
+    std::println("channel {} duty cycle = {}/{}",
+                 p_channel,
+                 p_duty_cycle.value(),
+                 (1 << 16) - 1);
   }
 };
 
@@ -69,10 +71,10 @@ int main()
       pwm.frequency().numerical_value_in(mp_units::si::hertz);
     std::println("PWM frequency = {}", pwm_frequency_int);
     auto const channel = pwm.channels()[0];
-    channel.duty_cycle(1 << 15);
-    channel.duty_cycle(1 << 14);
-    channel.duty_cycle(1 << 13);
-    channel.duty_cycle(1 << 12);
+    channel.duty_cycle(hal::upercent16(1U << 15U));
+    channel.duty_cycle(hal::upercent16(1U << 14U));
+    channel.duty_cycle(hal::upercent16(1U << 13U));
+    channel.duty_cycle(hal::upercent16(1U << 12U));
 
     auto const clock_frequency_int =
       clock.frequency().numerical_value_in(mp_units::si::hertz);

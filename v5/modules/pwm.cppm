@@ -57,16 +57,15 @@ public:
    * @brief Set the duty cycle, from the next period on where the hardware
    * allows
    *
-   * `p_duty_cycle` is proportional to the duty cycle, such that:
+   * ```cpp
+   * channel.duty_cycle(0.25f);                   // 25%
+   * channel.duty_cycle(hal::scale{ 25, 100 });   // 25%
+   * channel.duty_cycle(hal::upercent16(16'384)); // 25%, already scaled
+   * ```
    *
-   *     - 0% would be 0 (65535 * 0.00)
-   *     - 100% would be 65535 (65535 * 1.00)
-   *     - 25% would be 16384 (65535 * 0.25)
-   *     - 44.5% would be 29163 (65535 * 0.445)
-   *
-   * @param p_duty_cycle - 0 to 65535 for 0% to 100%
+   * @param p_duty_cycle - 0% to 100%; see `hal::upercent`
    */
-  void duty_cycle(u16 p_duty_cycle) const;
+  void duty_cycle(upercent16 p_duty_cycle) const;
 
   /**
    * @brief The frequency this channel runs at, read from the hardware
@@ -348,10 +347,13 @@ public:
    * Channel `n` gets duty cycle `n`; if one is longer, its extra entries are
    * left out. One call to the implementation sets them all.
    *
-   * @param p_duty_cycles - a duty cycle for each channel, 0 to 65535 for 0% to
-   * 100%
+   * ```cpp
+   * phases.duty_cycles(std::array<hal::upercent16, 3>{ a, b, c });
+   * ```
+   *
+   * @param p_duty_cycles - a duty cycle for each channel
    */
-  void duty_cycles(std::span<u16 const> p_duty_cycles) const;
+  void duty_cycles(std::span<upercent16 const> p_duty_cycles) const;
 
 private:
   friend class pwm16;
@@ -465,15 +467,17 @@ private:
   virtual void driver_frequency(hertz p_frequency) = 0;
   virtual hertz driver_read_frequency() = 0;
   /// `p_channel` is always less than `driver_channel_count()`
-  virtual void driver_duty_cycle(u8 p_channel, u16 p_duty_cycle) = 0;
+  virtual void driver_duty_cycle(u8 p_channel, upercent16 p_duty_cycle) = 0;
   /**
    * @brief Set consecutive channels, `p_first` onward
    *
    * Every channel is less than `driver_channel_count()`. Override it when the
    * hardware can set them together; by default it sets them one at a time.
+   * Each `upercent16` is exactly one `u16` in the processor's byte order, so
+   * the span can go to DMA as `u16`s; a bus device formats its own bytes.
    */
   virtual void driver_duty_cycles(u8 p_first,
-                                  std::span<u16 const> p_duty_cycles)
+                                  std::span<upercent16 const> p_duty_cycles)
   {
     for (std::size_t index = 0; index < p_duty_cycles.size(); index++) {
       driver_duty_cycle(static_cast<u8>(p_first + index), p_duty_cycles[index]);
@@ -481,7 +485,7 @@ private:
   }
 };
 
-inline void pwm16_channel::duty_cycle(u16 p_duty_cycle) const
+inline void pwm16_channel::duty_cycle(upercent16 p_duty_cycle) const
 {
   m_pwm->driver_duty_cycle(m_number, p_duty_cycle);
 }
@@ -492,7 +496,7 @@ inline hertz pwm16_channel::frequency() const
 }
 
 inline void pwm16_channel_view::duty_cycles(
-  std::span<u16 const> p_duty_cycles) const
+  std::span<upercent16 const> p_duty_cycles) const
 {
   auto const count = std::min<std::size_t>(p_duty_cycles.size(), m_count);
   if (count == 0) {
