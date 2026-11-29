@@ -67,7 +67,7 @@ public:
 protected:
   ~input_pin() = default;
 
-protected:
+private:
   virtual void driver_configure(pin_settings const& p_settings) = 0;
   virtual bool driver_level() = 0;
 };
