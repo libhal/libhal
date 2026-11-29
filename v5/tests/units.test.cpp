@@ -41,6 +41,16 @@ static_assert(hal::upercent16(hal::scale<hal::u32>{ 1'000'000, 4'000'000 })
                 .value() == 16'384);
 static_assert(hal::upercent16(hal::scale<hal::i16>{ 0, -100, 100 }).value() ==
               32'768);
+static_assert(
+  hal::upercent16(hal::scale<hal::i16>{ -100, -100, 100 }).value() == 0);
+static_assert(hal::upercent16(hal::scale<hal::i16>{ 32'767, -32'768, 32'767 })
+                .value() == 65'535);
+static_assert(hal::upercent16(hal::scale<hal::i32>{ -1, -3, 1 }).value() ==
+              32'768);
+static_assert(hal::spercent16(hal::scale<hal::i16>{ -32'768, -32'768, 32'767 })
+                .value() == -32'767);
+static_assert(hal::spercent16(hal::scale<hal::i32>{ 0, -1'000'000, 1'000'000 })
+                .value() == 0);
 static_assert(hal::upercent16(hal::scale<float>{ 1.65f, 0.0f, 3.3f }).value() ==
               32'768);
 static_assert(hal::upercent32(hal::scale{ 1, 2 }).value() == 2'147'483'648U);
@@ -96,6 +106,15 @@ void units_test()
     // Exercise + Verify
     expect(that % 0 == hal::upercent16(nan).value());
     expect(that % 0 == hal::spercent16(nan).value());
+    // In a float scale's value or either bound
+    expect(that % 0 ==
+           hal::upercent16(hal::scale<float>{ nan, 0.0f, 1.0f }).value());
+    expect(that % 0 ==
+           hal::spercent16(hal::scale<float>{ nan, 0.0f, 1.0f }).value());
+    expect(that % 0 ==
+           hal::upercent16(hal::scale<float>{ 0.5f, nan, 1.0f }).value());
+    expect(that % 0 ==
+           hal::spercent16(hal::scale<float>{ 0.5f, 0.0f, nan }).value());
   };
 
   "a scale known only at run time converts and clamps"_test = []() {

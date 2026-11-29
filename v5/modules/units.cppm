@@ -272,7 +272,7 @@ private:
   template<std::floating_point F>
   static constexpr T from_fraction(F p_fraction) noexcept
   {
-    if (not(p_fraction > F{ 0 })) {
+    if (std::isnan(p_fraction) or (p_fraction <= F{ 0 })) {
       return 0;
     }
     if (p_fraction >= F{ 1 }) {
@@ -289,6 +289,8 @@ private:
     }
     auto const value = std::clamp(p_scale.value, p_scale.lower, p_scale.upper);
     if constexpr (std::floating_point<U>) {
+      // A NaN value passes through std::clamp, and from_fraction() makes it
+      // 0%. A NaN bound already returned 0% above.
       return from_fraction((value - p_scale.lower) /
                            (p_scale.upper - p_scale.lower));
     } else {
@@ -296,10 +298,12 @@ private:
       using wide = std::conditional_t<((sizeof(T) <= 2) and (sizeof(U) <= 2)),
                                       std::uint32_t,
                                       std::uint64_t>;
-      auto const steps =
-        static_cast<wide>(static_cast<std::int64_t>(value) - p_scale.lower);
-      auto const span = static_cast<wide>(
-        static_cast<std::int64_t>(p_scale.upper) - p_scale.lower);
+      // Never negative: the value is clamped to the scale. A signed bound
+      // that wraps when cast still subtracts exactly, modulo 2^n.
+      auto const steps = static_cast<wide>(static_cast<wide>(value) -
+                                           static_cast<wide>(p_scale.lower));
+      auto const span = static_cast<wide>(static_cast<wide>(p_scale.upper) -
+                                          static_cast<wide>(p_scale.lower));
       return static_cast<T>(((steps * full) + (span / 2)) / span);
     }
   }
@@ -385,7 +389,7 @@ private:
   template<std::floating_point F>
   static constexpr T from_fraction(F p_fraction) noexcept
   {
-    if (not(p_fraction == p_fraction)) {
+    if (std::isnan(p_fraction)) {
       return 0;
     }
     auto const scaled =
@@ -401,6 +405,8 @@ private:
     }
     auto const value = std::clamp(p_scale.value, p_scale.lower, p_scale.upper);
     if constexpr (std::floating_point<U>) {
+      // A NaN value passes through std::clamp, and from_fraction() makes it
+      // 0%. A NaN bound already returned 0% above.
       auto const fraction =
         (value - p_scale.lower) / (p_scale.upper - p_scale.lower);
       return from_fraction((fraction * U{ 2 }) - U{ 1 });
@@ -409,12 +415,12 @@ private:
       using wide = std::conditional_t<((sizeof(T) <= 2) and (sizeof(U) <= 2)),
                                       std::int32_t,
                                       std::int64_t>;
-      auto const span = static_cast<wide>(
-        static_cast<std::int64_t>(p_scale.upper) - p_scale.lower);
+      auto const span = static_cast<wide>(static_cast<wide>(p_scale.upper) -
+                                          static_cast<wide>(p_scale.lower));
       // -span at the lower bound, 0 in the middle, span at the upper bound
       auto const offset =
         static_cast<wide>(
-          (2 * (static_cast<std::int64_t>(value) - p_scale.lower))) -
+          2 * (static_cast<wide>(value) - static_cast<wide>(p_scale.lower))) -
         span;
       auto const product = offset * full;
       // Round half away from 0, so the scale is symmetric about its middle
