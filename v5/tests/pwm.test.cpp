@@ -47,7 +47,7 @@ private:
     set_frequency = p_frequency;
   }
 
-  hal::hertz driver_read_frequency() override
+  hal::hertz driver_frequency() override
   {
     return 20'000 * si::hertz;
   }
@@ -91,7 +91,7 @@ private:
   {
   }
 
-  hal::hertz driver_read_frequency() override
+  hal::hertz driver_frequency() override
   {
     return 50 * si::hertz;
   }
