@@ -452,7 +452,7 @@ public:
    */
   [[nodiscard]] hertz frequency()
   {
-    return driver_read_frequency();
+    return driver_frequency();
   }
 
 protected:
@@ -465,7 +465,7 @@ private:
   /// The number of outputs. It never changes for the life of the object.
   virtual u8 driver_channel_count() = 0;
   virtual void driver_frequency(hertz p_frequency) = 0;
-  virtual hertz driver_read_frequency() = 0;
+  virtual hertz driver_frequency() = 0;
   /// `p_channel` is always less than `driver_channel_count()`
   virtual void driver_duty_cycle(u8 p_channel, upercent16 p_duty_cycle) = 0;
   /**
@@ -492,7 +492,7 @@ inline void pwm16_channel::duty_cycle(upercent16 p_duty_cycle) const
 
 inline hertz pwm16_channel::frequency() const
 {
-  return m_pwm->driver_read_frequency();
+  return m_pwm->driver_frequency();
 }
 
 inline void pwm16_channel_view::duty_cycles(

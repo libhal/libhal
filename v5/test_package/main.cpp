@@ -46,7 +46,7 @@ private:
   {
   }
 
-  hal::hertz driver_read_frequency() final
+  hal::hertz driver_frequency() final
   {
     using namespace mp_units::si::unit_symbols;
     return 10 * kHz;

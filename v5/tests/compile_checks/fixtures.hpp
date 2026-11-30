@@ -261,7 +261,7 @@ private:
   void driver_frequency(hal::hertz) override
   {
   }
-  hal::hertz driver_read_frequency() override
+  hal::hertz driver_frequency() override
   {
     return 20'000 * mp_units::si::hertz;
   }
