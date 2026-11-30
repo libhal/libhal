@@ -97,6 +97,10 @@ private:
 class feedback_servo : public basic_servo
 {
 public:
+  /// Command a target position. Without this declaration, the `position()`
+  /// below would hide it.
+  using basic_servo::position;
+
   /**
    * @brief Get the current position of the servo
    *
@@ -104,7 +108,7 @@ public:
    */
   [[nodiscard]] revolutions position()
   {
-    return driver_get_position();
+    return driver_position();
   }
 
   /**
@@ -119,7 +123,10 @@ public:
   }
 
 private:
-  virtual revolutions driver_get_position() = 0;
+  /// Declared again so the getter below doesn't hide it. It is the same
+  /// virtual function as `basic_servo`'s.
+  void driver_position(revolutions p_target_position) override = 0;
+  virtual revolutions driver_position() = 0;
   virtual bool driver_is_moving() = 0;
 };
 
