@@ -406,7 +406,8 @@ private:
  * @brief Message acceptance mode for the can bus
  *
  */
-export enum class can_message_acceptance : u8 {
+export enum class can_message_acceptance : u8
+{
   /// Accept no messages over the bus
   none,
   /// Accept all messages, ignore all filters

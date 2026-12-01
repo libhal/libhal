@@ -36,7 +36,8 @@ namespace hal::inline v5 {
  * @brief Mode settings which control when data is sampled and shifted out
  *
  */
-export enum class spi_mode : u8 {
+export enum class spi_mode : u8
+{
   /**
    * @brief spi mode 0
    *

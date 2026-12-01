@@ -84,7 +84,8 @@ export struct endpoint_info
  * such as enabling or disabling hardware, stopping or resuming data
  * queuing, or resetting internal transfer state.
  */
-export enum class host_event : hal::u8 {
+export enum class host_event : hal::u8
+{
   /// @brief The host has driven SE0 for >10ms, triggering re-enumeration,
   ///        or the application has called @ref control_endpoint::connect
   ///        to force a reconnect.
@@ -163,7 +164,8 @@ export enum class host_event : hal::u8 {
  * permission, etc.), and translates them into the richer @ref host_event
  * vocabulary before forwarding to interface implementations.
  */
-export enum class bus_event : u8 {
+export enum class bus_event : u8
+{
   /// @brief The host has driven SE0 for >2.5ms, or the application has
   ///        called @ref control_endpoint::connect to force a reconnect.
   ///
@@ -1305,7 +1307,8 @@ export struct setup_packet
  * operations during device enumeration and configuration. Each request type
  * corresponds to a specific USB operation that all USB devices must support.
  */
-export enum class standard_request_types : hal::byte {
+export enum class standard_request_types : hal::byte
+{
   get_status = 0x00,
   clear_feature = 0x01,
   set_feature = 0x03,
