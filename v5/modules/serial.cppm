@@ -208,7 +208,8 @@ private:
  * right at the middle of the receive buffer, so callbacks must not count
  * events to track data.
  */
-export enum class serial_event : u8 {
+export enum class serial_event : u8
+{
   /// The RX line went idle after receiving one or more bytes. The idle timeout
   /// is implementation-defined, typically one or a few character times.
   idle = 1U << 0U,

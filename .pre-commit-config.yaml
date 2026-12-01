@@ -17,7 +17,7 @@ repos:
 
   # C++ formatting with clang-format
   - repo: https://github.com/pre-commit/mirrors-clang-format
-    rev: v21.1.8
+    rev: v23.1.5
     hooks:
       - id: clang-format
         types_or: [c, c++]
