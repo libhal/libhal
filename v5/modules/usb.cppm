@@ -107,8 +107,8 @@ export enum class host_event : hal::u8
   /// @brief The bus has resumed from any sleep or suspend state.
   ///
   /// Covers exit from L1, L2, U1, U2, and U3. Interfaces may resume
-  /// normal endpoint operation. Any endpoint writes that were blocked
-  /// during suspend will now complete.
+  /// normal endpoint operation. A write that was waiting for the host to
+  /// resume the bus continues.
   resume,
 
   /// @brief The host has suspended the bus and has granted the device
@@ -125,8 +125,9 @@ export enum class host_event : hal::u8
   ///        permission (L2/U3).
   ///
   /// Interfaces should cease all activity and queue no data to endpoints.
-  /// Any endpoint writes attempted while in this state will block
-  /// indefinitely until the host resumes the bus on its own.
+  /// A write in this state waits for the host to resume the bus. If the
+  /// host doesn't resume it within the write's time limit, the write throws
+  /// `hal::timed_out`.
   ///
   /// The device must reduce bus current draw to <= 2.5mA within 7ms.
   suspend_without_wakeup,
@@ -559,24 +560,31 @@ public:
   }
 
   /**
-   * @brief Write data to the control endpoint's memory
+   * @brief Send data to the host, waiting at most `p_time_limit` per packet
    *
-   * This API will copy the contents of the span of byte spans into the endpoint
-   * memory. When the endpoint memory is full, this API will ACK the next HOST
-   * IN packet and the data in the endpoint will be transmitted. This is
-   * repeated until no more data is left. To finish the transfer of data, call
-   * `flush()` OR call this API with an empty p_data field:
+   * Copies `p_data` into the endpoint's memory. Each time that memory fills
+   * up, the endpoint sends it as one packet and waits for the host to take it.
+   * Data that doesn't fill a packet stays in the endpoint's memory. Writing
+   * nothing sends what is left, or a zero length packet if nothing is left:
    *
    * ```C++
-   * usb.write({}); // Finishes the transfer with an ZLP or the last of the data
+   * control.write(descriptor, 50ms);
+   * control.write({}, 50ms);  // ends the data stage
    * ```
    *
-   * @param p_data - a scatter span of bytes to be written to the endpoint
-   * memory and sent over USB.
+   * The enumerator holds the control endpoint, so it picks the time limit.
+   *
+   * @param p_data - the bytes to send
+   * @param p_time_limit - how long the write may wait for the host to take
+   * each packet. An implementation never gives up sooner, but may round the
+   * limit up to what it can measure.
+   * @throws hal::timed_out - if the host doesn't take a packet within
+   * `p_time_limit`. `progress` is how many bytes of `p_data` the host took,
+   * at least.
    */
-  void write(mem::scatter_span<byte const> p_data)
+  void write(mem::scatter_span<byte const> p_data, time_duration p_time_limit)
   {
-    driver_write(p_data);
+    driver_write(p_data, p_time_limit);
   }
 
   /**
@@ -655,8 +663,8 @@ public:
    * automatically assert resume signaling before completing the transfer,
    * waking the host if it is suspended.
    *
-   * When disabled, IN endpoint writes while suspended will block until the
-   * host resumes the bus on its own.
+   * When disabled, IN endpoint writes while suspended wait for the host to
+   * resume the bus, up to their time limit.
    *
    * This API does nothing if not implemented.
    *
@@ -737,7 +745,8 @@ public:
 private:
   virtual void driver_connect(bool p_should_connect) = 0;
   virtual void driver_set_address(u8 p_address) = 0;
-  virtual void driver_write(mem::scatter_span<byte const> p_data) = 0;
+  virtual void driver_write(mem::scatter_span<byte const> p_data,
+                            time_duration p_time_limit) = 0;
   virtual usize driver_read(mem::scatter_span<byte> p_buffer) = 0;
   /// Store the callback. Throw hal::subscription_busy if one is already set.
   virtual void driver_on_bus_event(bus_event_callback& p_callback) = 0;
@@ -763,30 +772,43 @@ export class in_endpoint : public endpoint
 {
 public:
   /**
-   * @brief Write data to the control endpoint's memory
+   * @brief Send data to the host, waiting at most `p_time_limit` per packet
    *
-   * This API will copy the contents of the span of byte spans into the endpoint
-   * memory. When the endpoint memory is full, this API will ACK the next HOST
-   * IN packet and the data in the endpoint will be transmitted. This is
-   * repeated until no more data is left. To finish the transfer of data, call
-   * `flush()` OR call this API with an empty p_data field:
+   * Copies `p_data` into the endpoint's memory. Each time that memory fills
+   * up, the endpoint sends it as one packet and waits for the host to take it.
+   * Data that doesn't fill a packet stays in the endpoint's memory. Writing
+   * nothing sends what is left, or a zero length packet if nothing is left:
    *
    * ```C++
-   * usb.write({}); // Finishes the transfer with an ZLP or the last of the data
+   * endpoint.write(data, 10ms);
+   * endpoint.write({}, 10ms);  // ends the transfer
    * ```
    *
-   * @param p_data - a scatter span of bytes to be written to the endpoint
-   * memory and sent over USB.
-   * @throws hal::operation_not_permitted - if the USB is suspended and a write
-   * is attempted.
+   * The host takes a packet only when it asks for one. It asks a bulk
+   * endpoint only while software on the host reads it, and an interrupt
+   * endpoint once per its descriptor's `bInterval`. The code that holds the
+   * endpoint knows both, so it picks the time limit.
+   *
+   * If the bus is suspended and the host allows remote wakeup, the write
+   * wakes the host first. If the host doesn't allow it, the write waits for
+   * the host to resume the bus, within the same per packet time limit.
+   *
+   * @param p_data - the bytes to send
+   * @param p_time_limit - how long the write may wait for the host to take
+   * each packet. An implementation never gives up sooner, but may round the
+   * limit up to what it can measure.
+   * @throws hal::timed_out - if the host doesn't take a packet within
+   * `p_time_limit`. `progress` is how many bytes of `p_data` the host took,
+   * at least.
    */
-  void write(mem::scatter_span<byte const> p_data)
+  void write(mem::scatter_span<byte const> p_data, time_duration p_time_limit)
   {
-    driver_write(p_data);
+    driver_write(p_data, p_time_limit);
   }
 
 private:
-  virtual void driver_write(mem::scatter_span<byte const> p_data) = 0;
+  virtual void driver_write(mem::scatter_span<byte const> p_data,
+                            time_duration p_time_limit) = 0;
 };
 
 /**
