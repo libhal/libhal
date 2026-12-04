@@ -14,28 +14,10 @@ what a value means in their public interfaces instead of maintaining their own
 unit conventions and conversion factors. Importing `hal` also exports the
 mp-units core and SI modules used by these aliases.
 
-libhal chooses the representation of each alias for embedded use. Most physical
-quantities use `float`; `hal::hertz` uses a 32-bit unsigned integer because whole
-hertz are sufficient for typical interface configuration and avoid floating
-point operations for those values. Time intervals use
-`std::chrono::nanoseconds` through `hal::time_duration`. The percentage types and
-`hal::scale` below provide libhal's own representation for normalized controls
-such as duty cycle and motor power.
+## Basic types
 
-```{doxygenstruct} hal::scale
-```
-
-```{doxygenclass} hal::spercent
-```
-
-```{doxygenclass} hal::upercent
-```
-
-```{doxygenenum} hal::pin_resistor
-```
-
-```{doxygentypedef} hal::time_duration
-```
+These aliases provide the byte and integer types used throughout libhal, along
+with the pin resistor configuration enum.
 
 ```{doxygentypedef} hal::byte
 ```
@@ -76,6 +58,20 @@ such as duty cycle and motor power.
 ```{doxygentypedef} hal::iptr
 ```
 
+```{doxygenenum} hal::pin_resistor
+```
+
+## Physical quantities and time
+
+libhal chooses the representation of each alias for embedded use. Most physical
+quantities use `float`; `hal::hertz` uses a 32-bit unsigned integer because whole
+hertz are sufficient for typical interface configuration and avoid floating
+point operations for those values. Time intervals use
+`std::chrono::nanoseconds` through `hal::time_duration`.
+
+```{doxygentypedef} hal::time_duration
+```
+
 ```{doxygentypedef} hal::common_rep_t
 ```
 
@@ -113,6 +109,20 @@ such as duty cycle and motor power.
 ```
 
 ```{doxygentypedef} hal::newton_meter
+```
+
+## Percentages and scales
+
+The percentage types and `hal::scale` provide libhal's own representation for
+normalized controls such as duty cycle and motor power.
+
+```{doxygenstruct} hal::scale
+```
+
+```{doxygenclass} hal::spercent
+```
+
+```{doxygenclass} hal::upercent
 ```
 
 ```{doxygentypedef} hal::upercent8
