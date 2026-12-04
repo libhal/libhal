@@ -45,5 +45,6 @@ export import :subscription;
 export import :usb;
 
 export namespace hal::inline v5 {
+/// Core API major-version identifier.
 inline constexpr auto version = "5.0.0";
-}
+}  // namespace hal::inline v5

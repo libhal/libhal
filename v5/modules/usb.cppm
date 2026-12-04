@@ -93,7 +93,7 @@ export enum class host_event : hal::u8
   /// All endpoint state has been cleared by hardware. Interfaces should
   /// discard any pending transfer state and reset internal state machines.
   /// The enumerator will re-run the full enumeration sequence and deliver
-  /// @ref enumerated again when complete.
+  /// `hal::usb::host_event::enumerated` again when complete.
   reset,
 
   /// @brief Enumeration is complete. The host has issued SET_CONFIGURATION
@@ -161,7 +161,7 @@ export enum class host_event : hal::u8
  * This is the hardware-visible set of bus activity. Drivers report these
  * events via the @ref control_endpoint::on_bus_event callback. The enumerator
  * consumes them, updates its own protocol state (enumeration, remote wakeup
- * permission, etc.), and translates them into the richer @ref host_event
+ * permission, etc.), and translates them into the richer `hal::usb::host_event`
  * vocabulary before forwarding to interface implementations.
  */
 export enum class bus_event : u8
@@ -193,7 +193,7 @@ export enum class bus_event : u8
   /// @brief The bus has resumed from any suspend or sleep state.
   ///
   /// Covers exit from L1, L2, U1, U2, and U3. The enumerator forwards this
-  /// as @ref host_event::resume to all active interfaces.
+  /// as `hal::usb::host_event::resume` to all active interfaces.
   resume,
 
   /// @brief The host has suspended the bus (L2/U3).
@@ -201,8 +201,8 @@ export enum class bus_event : u8
   /// SOF packets have been absent for >= 3ms. The hardware cannot determine
   /// whether remote wakeup was granted; the enumerator resolves this from
   /// its tracked SET_FEATURE / CLEAR_FEATURE state and forwards either
-  /// @ref host_event::suspend_with_wakeup or
-  /// @ref host_event::suspend_without_wakeup to interfaces.
+  /// `hal::usb::host_event::suspend_with_wakeup` or
+  /// `hal::usb::host_event::suspend_without_wakeup` to interfaces.
   ///
   /// The device must reduce bus current draw to <= 2.5mA within 7ms.
   suspend,
@@ -210,7 +210,7 @@ export enum class bus_event : u8
   /// @brief The host has requested a fast sleep (L1/LPM) transition.
   ///
   /// Exit latency is in the range of microseconds. The enumerator forwards
-  /// this as @ref host_event::sleep to all active interfaces.
+  /// this as `hal::usb::host_event::sleep` to all active interfaces.
   ///
   /// Only fired on hardware with USB 2.0 LPM support.
   sleep,
@@ -218,13 +218,14 @@ export enum class bus_event : u8
   /// @brief The USB 3.0+ link has entered U1 standby.
   ///
   /// Very fast exit (~microseconds). Hardware-managed transition. The
-  /// enumerator forwards this as @ref host_event::u1_sleep to interfaces.
+  /// enumerator forwards this as `hal::usb::host_event::u1_sleep` to
+  /// interfaces.
   u1_sleep,
 
   /// @brief The USB 3.0+ link has entered U2 standby.
   ///
   /// Fast exit (~milliseconds). Hardware-managed transition. The enumerator
-  /// forwards this as @ref host_event::u2_sleep to interfaces.
+  /// forwards this as `hal::usb::host_event::u2_sleep` to interfaces.
   u2_sleep,
 };
 
@@ -471,6 +472,7 @@ export struct lpm_support
     }
   }
 
+  /// Compare values for equality.
   constexpr bool operator==(lpm_support const& rhs) const = default;
 
   /// @brief Raw bitmask of supported LPM states; zero means none supported.
@@ -990,8 +992,11 @@ concept in_endpoint_type =
  */
 export struct setup_packet
 {
+  /// Offset of wValue in the serialized packet.
   constexpr static usize value_offset = 2;
+  /// Offset of wIndex in the serialized packet.
   constexpr static usize index_offset = 4;
+  /// Offset of wLength in the serialized packet.
   constexpr static usize length_offset = 6;
 
   /**
@@ -1047,12 +1052,19 @@ export struct setup_packet
    */
   struct args
   {
+    /// True for a device-to-host data phase.
     bool device_to_host;
+    /// Standard, class, or vendor request category.
     request_type type;
+    /// Device, interface, or endpoint receiving the request.
     request_recipient recipient;
+    /// Request code from the bRequest field.
     u8 request;
+    /// Request-specific value from wValue.
     u16 value;
+    /// Request-specific index from wIndex.
     u16 index;
+    /// Data-phase length in bytes.
     u16 length;
   };
 
@@ -1098,6 +1110,7 @@ export struct setup_packet
   {
   }
 
+  /// Compare values for equality.
   constexpr bool operator==(setup_packet const& rhs) const
   {
     return std::ranges::equal(raw_request_bytes, rhs.raw_request_bytes);
@@ -1155,11 +1168,13 @@ export struct setup_packet
     return (bm_request_type() & (1U << 7U)) != 0;
   }
 
+  /// Raw request direction, category, and recipient bits.
   [[nodiscard]] constexpr u8 bm_request_type() const
   {
     return raw_request_bytes[0];
   }
 
+  /// Request code from the bRequest field.
   [[nodiscard]] constexpr u8 request() const
   {
     return raw_request_bytes[1];
@@ -1297,6 +1312,7 @@ export struct setup_packet
                                     0xFFU) };
   }
 
+  /// The eight serialized USB setup-packet bytes.
   std::array<byte, 8U> raw_request_bytes;
 };
 
@@ -1456,6 +1472,7 @@ public:
 
     /// Number of string descriptors provided by this interface
     u8 string;
+    /// Compare values for equality.
     constexpr bool operator==(descriptor_count const& rhs) const = default;
   };
 
@@ -1479,6 +1496,7 @@ public:
     /// string 2 would be `value + 1` and string 3 would be `value + 2`.
     std::optional<u8> string;
 
+    /// Compare values for equality.
     constexpr bool operator==(descriptor_start const& rhs) const = default;
   };
 
@@ -1574,42 +1592,42 @@ public:
   /**
    * @brief Respond to bus-level host events dispatched by the enumerator.
    *
-   * Called by the enumerator after it has processed a @ref bus_event and
+   * Called by the enumerator after it has processed a `hal::usb::bus_event` and
    * updated its own state. This method is called from the enumerator's main
    * context, not from an interrupt context.
    *
    * **Event-specific guidance:**
    *
-   * - @ref host_event::reset — Discard all pending transfer state. The
+   * - `hal::usb::host_event::reset` — Discard all pending transfer state. The
    *   enumerator will re-run enumeration and re-initialize all descriptors
    *   before normal operation resumes.
    *
-   * - @ref host_event::enumerated — The enumerator has completed enumeration
-   *   and is ready for normal operation. Interfaces may begin queuing data to
-   *   their endpoints.
+   * - `hal::usb::host_event::enumerated` — The enumerator has completed
+   * enumeration and is ready for normal operation. Interfaces may begin queuing
+   * data to their endpoints.
    *
-   * - @ref host_event::suspend_with_wakeup — The bus has entered L2/U3
+   * - `hal::usb::host_event::suspend_with_wakeup` — The bus has entered L2/U3
    *   suspend and the host has granted remote wakeup capability. The interface
    *   may trigger a wakeup by writing to any IN endpoint; the endpoint driver
    *   handles remote wakeup signaling internally.
    *
-   * - @ref host_event::suspend_without_wakeup — The bus has entered L2/U3
-   *   suspend without remote wakeup capability. The interface must not attempt
-   *   to initiate wakeup. Any IN endpoint write attempted during this state
-   *   will throw hal::operation_not_permitted, as the device has no means to
-   *   deliver data or signal the host to resume.
+   * - `hal::usb::host_event::suspend_without_wakeup` — The bus has entered
+   * L2/U3 suspend without remote wakeup capability. The interface must not
+   * attempt to initiate wakeup. Any IN endpoint write attempted during this
+   * state will throw hal::operation_not_permitted, as the device has no means
+   * to deliver data or signal the host to resume.
    *
-   * - @ref host_event::resume — The bus has returned to L0/U0 active state
-   *   from any sleep or suspend condition. Normal endpoint operation may
+   * - `hal::usb::host_event::resume` — The bus has returned to L0/U0 active
+   * state from any sleep or suspend condition. Normal endpoint operation may
    *   resume.
    *
-   * - @ref host_event::sleep — The host has granted an L1 LPM sleep request.
-   *   Cease queuing data to endpoints. Any pending IN writes will block until
-   *   the bus resumes.
+   * - `hal::usb::host_event::sleep` — The host has granted an L1 LPM sleep
+   * request. Cease queuing data to endpoints. Any pending IN writes will block
+   * until the bus resumes.
    *
-   * - @ref host_event::u1_sleep / @ref host_event::u2_sleep — USB 3.0+ U1/U2
-   *   link power states entered. Behavior mirrors `sleep` for interface
-   *   purposes.
+   * - `hal::usb::host_event::u1_sleep` / `hal::usb::host_event::u2_sleep` —
+   * USB 3.0+ U1/U2 link power states entered. Behavior mirrors `sleep` for
+   * interface purposes.
    *
    * @param p_event - the host event that occurred
    */

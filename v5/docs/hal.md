@@ -1,0 +1,4 @@
+# hal
+
+```{doxygenvariable} hal::version
+```

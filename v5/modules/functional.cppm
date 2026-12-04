@@ -24,6 +24,7 @@ concept invocable_returning =
   std::invocable<Callable&, Args...> and
   std::same_as<std::invoke_result_t<Callable&, Args...>, Result>;
 
+/// @cond INTERNAL
 // A primary template that is false keeps a `Signature` that isn't a function
 // type from satisfying `callable`.
 template<class Callable, class Signature>
@@ -37,6 +38,8 @@ template<class Callable, class Result, class... Args>
 constexpr bool matches_signature<Callable, Result(Args...) noexcept> =
   invocable_returning<Callable, Result, Args...> and
   std::is_nothrow_invocable_v<Callable&, Args...>;
+
+/// @endcond
 
 /**
  * @brief Satisfied when `Callable` can be called the way `Signature` says
