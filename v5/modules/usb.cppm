@@ -73,10 +73,10 @@ export struct endpoint_info
 };
 
 /**
- * @brief USB host-level events forwarded to @ref interface implementations from
+ * @brief USB host-level events forwarded to `interface` implementations from
  * the enumerator.
  *
- * The enumerator calls @ref interface::handle_host_event on all usb interfaces
+ * The enumerator calls `interface::handle_host_event` on all usb interfaces
  * it has control over based on bus events and setup packets received from the
  * host.
  *
@@ -87,7 +87,7 @@ export struct endpoint_info
 export enum class host_event : hal::u8
 {
   /// @brief The host has driven SE0 for >10ms, triggering re-enumeration,
-  ///        or the application has called @ref control_endpoint::connect
+  ///        or the application has called `control_endpoint::connect`
   ///        to force a reconnect.
   ///
   /// All endpoint state has been cleared by hardware. Interfaces should
@@ -159,7 +159,7 @@ export enum class host_event : hal::u8
  *        enumerator.
  *
  * This is the hardware-visible set of bus activity. Drivers report these
- * events via the @ref control_endpoint::on_bus_event callback. The enumerator
+ * events via the `control_endpoint::on_bus_event` callback. The enumerator
  * consumes them, updates its own protocol state (enumeration, remote wakeup
  * permission, etc.), and translates them into the richer `hal::usb::host_event`
  * vocabulary before forwarding to interface implementations.
@@ -167,7 +167,7 @@ export enum class host_event : hal::u8
 export enum class bus_event : u8
 {
   /// @brief The host has driven SE0 for >2.5ms, or the application has
-  ///        called @ref control_endpoint::connect to force a reconnect.
+  ///        called `control_endpoint::connect` to force a reconnect.
   ///
   /// All endpoint state has been cleared by hardware. The enumerator will
   /// discard pending transfer state, reset its internal state machine, and
@@ -178,7 +178,7 @@ export enum class bus_event : u8
 
   /// @brief A SETUP packet is available in the control endpoint buffer.
   ///
-  /// The enumerator should call @ref control_endpoint::read to retrieve
+  /// The enumerator should call `control_endpoint::read` to retrieve
   /// the 8-byte setup packet and process the request.
   setup_packet,
 
@@ -186,7 +186,7 @@ export enum class bus_event : u8
   ///
   /// Delivered during the data phase of a host-to-device control transfer,
   /// after a setup packet with wLength > 0 has been processed. The
-  /// enumerator should call @ref control_endpoint::read to retrieve the
+  /// enumerator should call `control_endpoint::read` to retrieve the
   /// data and complete the pending request.
   data_packet,
 
@@ -672,7 +672,7 @@ public:
    * @brief Query whether the host has granted remote wakeup permission.
    *
    * Returns the current remote wakeup grant state as last set by the enumerator
-   * via @ref remote_wakeup_enable. Returns `false` by default if not overridden
+   * via `remote_wakeup_enable`. Returns `false` by default if not overridden
    * by the driver.
    *
    * @return true - the host has granted remote wakeup permission
