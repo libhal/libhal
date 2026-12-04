@@ -6,19 +6,13 @@ Inline version namespaces are shown with their public ``hal::`` spelling.
 
 .. toctree::
    :maxdepth: 1
+   :caption: Hardware interfaces
 
    analog
    can
-   containers
-   error
-   functional
    gpio
-   hal
    i2c
    interrupts
-   lifetime
-   lock
-   memory
    memory_copier
    motor
    pwm
@@ -27,7 +21,24 @@ Inline version namespaces are shown with their public ``hal::`` spelling.
    servo
    spi
    steady_clock
-   subscription
-   units
    usb
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Resource management and coordination
+
+   lifetime
+   lock
+   memory
+   subscription
    waiter
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Foundational types and utilities
+
+   hal
+   containers
+   error
+   functional
+   units

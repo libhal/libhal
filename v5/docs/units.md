@@ -1,5 +1,27 @@
 # units
 
+Hardware interfaces exchange physical quantities: a PWM frequency, a measured
+voltage, or a motor's angular velocity. A plain number leaves its unit implicit,
+which makes it easy to pass the wrong quantity or miss a scale conversion.
+libhal's physical quantity aliases use mp-units so units and dimensions are
+part of the type. Compatible quantities can be converted according to the
+library's conversion rules, while incompatible dimensions are rejected during
+compilation.
+
+Using mp-units gives drivers and applications an established, shared system for
+quantities, unit conversions, and dimensional arithmetic. Drivers can describe
+what a value means in their public interfaces instead of maintaining their own
+unit conventions and conversion factors. Importing `hal` also exports the
+mp-units core and SI modules used by these aliases.
+
+libhal chooses the representation of each alias for embedded use. Most physical
+quantities use `float`; `hal::hertz` uses a 32-bit unsigned integer because whole
+hertz are sufficient for typical interface configuration and avoid floating
+point operations for those values. Time intervals use
+`std::chrono::nanoseconds` through `hal::time_duration`. The percentage types and
+`hal::scale` below provide libhal's own representation for normalized controls
+such as duty cycle and motor power.
+
 ```{doxygenstruct} hal::scale
 ```
 
