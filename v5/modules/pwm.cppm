@@ -356,6 +356,7 @@ public:
   void duty_cycles(std::span<upercent16 const> p_duty_cycles) const;
 
 private:
+  /// @cond INTERNAL
   friend class pwm16;
 
   /// Which channels a view covers
@@ -382,6 +383,7 @@ private:
   ref<pwm16> m_pwm;
   u8 m_first;
   u8 m_count;
+  /// @endcond
 };
 
 static_assert(sizeof(pwm16_channel_view) == (2 * sizeof(void*)),
