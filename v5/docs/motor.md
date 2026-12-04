@@ -1,0 +1,4 @@
+# motor
+
+```{doxygenclass} hal::motor
+```

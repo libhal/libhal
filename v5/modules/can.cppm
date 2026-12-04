@@ -112,6 +112,7 @@ export struct can_message
   }
 };
 
+/// Storage occupied by a standard CAN message, in bytes.
 constexpr auto can_message_size = sizeof(can_message);
 static_assert(can_message_size == 16, "sizeof(hal::can_message) != 16 Bytes");
 
@@ -294,9 +295,11 @@ export struct can_receive_filter
     return (p_message.id & mask) == (id & mask);
   }
 
+  /// Compare receive-filter identifiers and masks.
   constexpr bool operator==(can_receive_filter const&) const = default;
 };
 
+/// Callback interface notified when a CAN message passes a receive filter.
 export struct can_receive_callback
 {
   /**
@@ -623,8 +626,11 @@ private:
  */
 export struct can_mask
 {
+  /// Identifier whose selected bits must match.
   u16 id = 0;
+  /// Bits of the received identifier to compare.
   u16 mask = 0;
+  /// Compare filter configuration values.
   constexpr auto operator<=>(can_mask const&) const = default;
 };
 
@@ -638,8 +644,11 @@ export struct can_mask
  */
 export struct can_mask_ext
 {
+  /// Identifier whose selected bits must match.
   u32 id = 0;
+  /// Bits of the received identifier to compare.
   u32 mask = 0;
+  /// Compare filter configuration values.
   constexpr auto operator<=>(can_mask_ext const&) const = default;
 };
 
@@ -653,8 +662,11 @@ export struct can_mask_ext
  */
 export struct can_range
 {
+  /// First identifier accepted by the range.
   u16 id_1 = 0;
+  /// Last identifier accepted by the range.
   u16 id_2 = 0;
+  /// Compare filter configuration values.
   constexpr auto operator<=>(can_range const&) const = default;
 };
 
@@ -668,8 +680,11 @@ export struct can_range
  */
 export struct can_range_ext
 {
+  /// First identifier accepted by the range.
   u32 id_1 = 0;
+  /// Last identifier accepted by the range.
   u32 id_2 = 0;
+  /// Compare filter configuration values.
   constexpr auto operator<=>(can_range_ext const&) const = default;
 };
 

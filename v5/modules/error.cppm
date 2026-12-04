@@ -23,6 +23,7 @@ import :units;
  *
  */
 namespace hal::inline v5 {
+/// Terminate execution through the installed termination handler.
 export [[noreturn]] inline void halt()
 {
   while (true) {
@@ -104,6 +105,7 @@ private:
 export class exception : public std::exception
 {
 public:
+  /// Construct an error with its category and originating object address.
   constexpr exception(std::errc p_error_code, void const* p_instance)
     : m_instance(p_instance)
     , m_error_code(p_error_code)
@@ -299,6 +301,7 @@ export struct no_such_device : public exception
     return "hal::no_such_device";
   }
 
+  /// Address at which no device responded.
   u32 address;
 };
 
@@ -425,6 +428,7 @@ export struct resource_unavailable_try_again : public exception
  */
 export struct device_or_resource_busy : public exception
 {
+  /// Associate this error with the object that raised it.
   device_or_resource_busy(void const* p_instance)
     : exception(std::errc::device_or_resource_busy, p_instance)
   {
@@ -624,6 +628,7 @@ export struct operation_not_supported : public exception
  */
 export struct operation_not_permitted : public exception
 {
+  /// Associate this error with the object that raised it.
   operation_not_permitted(void const* p_instance)
     : exception(std::errc::operation_not_permitted, p_instance)
   {
@@ -656,6 +661,7 @@ export struct operation_not_permitted : public exception
  */
 export struct argument_out_of_domain : public exception
 {
+  /// Associate this error with the object that raised it.
   argument_out_of_domain(void const* p_instance)
     : exception(std::errc::argument_out_of_domain, p_instance)
   {
@@ -690,6 +696,7 @@ export struct argument_out_of_domain : public exception
  */
 export struct message_size : public exception
 {
+  /// Record the supported message size and originating object.
   message_size(u32 p_max_size, void const* p_instance)
     : exception(std::errc::message_size, p_instance)
     , max_size(p_max_size)
@@ -702,6 +709,7 @@ export struct message_size : public exception
     return "hal::message_size";
   }
 
+  /// Largest message size supported by the operation.
   u32 max_size;
 };
 
@@ -735,6 +743,7 @@ export struct message_size : public exception
  */
 export struct not_connected : public exception
 {
+  /// Associate this error with the object that raised it.
   not_connected(void const* p_instance)
     : exception(std::errc::not_connected, p_instance)
   {
@@ -763,6 +772,7 @@ export struct not_connected : public exception
  */
 export struct unknown : public exception
 {
+  /// Associate this error with the object that raised it.
   unknown(void const* p_instance)
     // 0 means no std::errc applies
     // NOLINTNEXTLINE(bugprone-invalid-enum-default-initialization)
@@ -785,12 +795,16 @@ export struct unknown : public exception
  */
 export struct out_of_range : public exception
 {
+  /// Index and capacity associated with an invalid access.
   struct info
   {
+    /// Index that was requested.
     usize m_index;
+    /// Number of accessible elements.
     usize m_capacity;
   };
 
+  /// Record the invalid access and originating object.
   out_of_range(void const* p_instance, info p_info)
     : exception(std::errc::invalid_argument, p_instance)
     , m_info(p_info)
@@ -803,6 +817,7 @@ export struct out_of_range : public exception
     return "hal::out_of_range";
   }
 
+  /// Details of the out-of-range access.
   info m_info;
 };
 }  // namespace hal::inline v5

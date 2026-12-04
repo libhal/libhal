@@ -324,6 +324,7 @@ private:
 export template<class T>
 class owner;
 
+/// @cond INTERNAL
 /**
  * @brief Records how to end the object an owner<T> holds
  *
@@ -372,6 +373,8 @@ protected:
   template<class>
   friend class owner;
 };
+
+/// @endcond
 
 /**
  * @brief Unique owner of an object
@@ -580,6 +583,7 @@ private:
   bool m_has_value = false;
 };
 
+/// @cond INTERNAL
 /// Internal: selects owner_block's constructor that builds the object from a
 /// factory's result.
 struct from_factory_t
@@ -645,6 +649,8 @@ private:
   T m_object;
   std::pmr::memory_resource* m_resource;
 };
+
+/// @endcond
 
 /**
  * @brief Allocate and construct a T, returning its owner
@@ -747,9 +753,9 @@ export template<class T = void, class F>
  *
  * For example, a sensor holding its bus:
  *
- *  - from static_ref<U>: proven static, no lifetime tie
+ *  - from `static_ref<U>`: proven static, no lifetime tie
  *  - from T&:            tied to the referent via lifetimebound (Clang)
- *  - from owner<U>&:     tied to the owner via lifetimebound (Clang)
+ *  - from `owner<U>&`:     tied to the owner via lifetimebound (Clang)
  *
  * Rejected outright: temporaries, temporary owners, unique_ptr, raw pointers.
  *

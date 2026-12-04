@@ -14,11 +14,22 @@ used to make the whole ecosystem work.
 
 ## 📚 Software APIs & Usage
 
-To learn about the available drivers and APIs see the
-[API Reference](https://libhal.github.io/latest/api/)
-documentation page or look at the
-[`include/libhal`](https://github.com/libhal/libhal/tree/main/include/libhal)
-directory.
+The [API reference](https://libhal.github.io/api/libhal/main/) previews the
+v5 module APIs. Use its version selector for published releases. Tags starting
+with `4.` document the stable headers; tags starting with `5.` document
+modules. Each reference contains only its matching major version.
+
+Build either reference from this repository's root (requires Doxygen):
+
+```sh
+python3 -m pip install -r v5/docs/requirements.txt
+conan hal docs v4/docs
+conan hal docs --warnings-as-errors v5/docs
+```
+
+Generated HTML is in `v4/docs/build/local/` or `v5/docs/build/local/`.
+Pull requests validate the module reference without publishing. Docs-only
+changes skip the Conan package/test jobs.
 
 ## 🧰 Getting Started with libhal
 

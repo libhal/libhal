@@ -56,11 +56,13 @@ jobs:
         with:
           filters: |
             v4:
-              - "v4/**"
-              - ".github/workflows/ci.yml"
+              - "v4/**/*.{c,cc,cpp,cxx,cppm,h,hh,hpp,hxx,inc,inl,s,S,asm,ld,cmake}"
+              - "v4/**/CMakeLists.txt"
+              - "v4/**/conanfile.py"
             v5:
-              - "v5/**"
-              - ".github/workflows/ci.yml"
+              - "v5/**/*.{c,cc,cpp,cxx,cppm,h,hh,hpp,hxx,inc,inl,s,S,asm,ld,cmake}"
+              - "v5/**/CMakeLists.txt"
+              - "v5/**/conanfile.py"
 
   deploy_check_v4:
     needs: changes

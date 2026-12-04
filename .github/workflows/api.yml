@@ -15,34 +15,28 @@
 name: 📚 Deploy APIs
 
 on:
+  pull_request:
+    paths:
+      - "v4/docs/**"
+      - "v5/docs/**"
+      - "v5/modules/**"
+      - ".github/workflows/api.yml"
   release:
-    types:
-      - published
+    types: [published]
   push:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  v4_api:
-    # Releases of other major versions (e.g. 5.0.0-alpha.1) are not v4 docs.
-    if: >-
-      github.event_name != 'release' ||
-      startsWith(github.ref_name, '4.')
+  api:
     uses: libhal/ci/.github/workflows/api_docs_gen.yml@5.x.y
     with:
-      dir: v4
+      version: ${{ github.event.pull_request.head.sha || github.ref_name }}
+      dry_run: ${{ github.event_name == 'pull_request' }}
+      # Stable release tags use headers; main and module releases use v5.
+      dir: ${{ startsWith(github.ref_name, '4.') && 'v4' || 'v5' }}
+      warnings_as_errors: ${{ !startsWith(github.ref_name, '4.') }}
     secrets: inherit
-
-  # TODO(#191): Comment out the code below and add a condition for v5 and v4
-  # docs depending on the ref_name. If the ref_name is "main", the v4 also run
-  # until we decide to release v5
-
-  # v5_api:
-  #   uses: libhal/ci/.github/workflows/api_docs_gen.yml@5.x.y
-  #   with:
-  #     dir: v5
-  #   secrets: inherit

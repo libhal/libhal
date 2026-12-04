@@ -356,6 +356,7 @@ public:
   void duty_cycles(std::span<upercent16 const> p_duty_cycles) const;
 
 private:
+  /// @cond INTERNAL
   friend class pwm16;
 
   /// Which channels a view covers
@@ -382,6 +383,7 @@ private:
   ref<pwm16> m_pwm;
   u8 m_first;
   u8 m_count;
+  /// @endcond
 };
 
 static_assert(sizeof(pwm16_channel_view) == (2 * sizeof(void*)),
@@ -506,6 +508,8 @@ inline void pwm16_channel_view::duty_cycles(
 }
 }  // namespace hal::inline v5
 
+/// @cond INTERNAL
+
 template<>
 inline constexpr bool
   std::ranges::enable_borrowed_range<hal::pwm16_channel_view> = true;
@@ -514,3 +518,5 @@ static_assert(std::ranges::view<hal::pwm16_channel_view>);
 static_assert(std::ranges::random_access_range<hal::pwm16_channel_view>);
 static_assert(std::ranges::sized_range<hal::pwm16_channel_view>);
 static_assert(std::ranges::borrowed_range<hal::pwm16_channel_view>);
+
+/// @endcond

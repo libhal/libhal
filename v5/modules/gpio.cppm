@@ -115,8 +115,7 @@ public:
    * state of the pin externally. Otherwise, the state of the pin matches the
    * last state set by the @ref level setter API.
    *
-   * @param p_high - if true then the pin state is set to HIGH voltage. If
-   * false, the pin state is set to LOW voltage.
+   * @return True when the pin is high; false when it is low.
    */
   [[nodiscard]] bool level()
   {

@@ -39,6 +39,7 @@ export template<typename Derived>
 class pimpl
 {
 protected:
+  /// Erased destructor used to release the implementation allocation.
   using destroy_fn_t = void(void*, allocator) noexcept;
 
   /// Access the mutable implementation object
@@ -65,7 +66,7 @@ protected:
   /// and constructor arguments. Must be called exactly once in the derived
   /// class constructor. The impl object is automatically destroyed when
   /// the manager is destroyed.
-  /// @param p_resource The allocator to use for impl allocation
+  /// @param p_allocator The allocator to use for impl allocation
   /// @param p_args Arguments forwarded to the impl struct constructor
   /// @note Call this from the derived class constructor before any
   ///       other operations that access impl()

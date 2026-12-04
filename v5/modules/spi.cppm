@@ -530,6 +530,7 @@ public:
     [[clang::lifetimebound]];
 
 protected:
+  /// Construct a manager that shares the bus under the supplied lock.
   spi_bus_manager_base(raw_spi_bus& p_bus, basic_lock& p_lock)
     : m_bus(p_bus)
     , m_lock(p_lock)
@@ -682,6 +683,7 @@ inline void spi_bus_manager_base::deselect(channel& p_channel)
   m_selected = nullptr;
   m_lock->unlock();
 }
+/// @cond INTERNAL
 /// Holds the bus of a `hal::spi_bus_manager` that owns it. It is a separate
 /// base, listed first, so the bus is fully constructed before
 /// `spi_bus_manager_base` refers to it.
@@ -702,6 +704,8 @@ protected:
 template<>
 class spi_bus_storage<raw_spi_bus>
 {};
+
+/// @endcond
 
 /**
  * @brief Makes `hal::spi_channel`s from a `hal::raw_spi_bus`, selecting one

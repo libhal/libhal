@@ -44,20 +44,33 @@ using byte = std::uint8_t;
 
 // Shortened versions of the standard integers. Integer names adopted from the
 // Rust and Zig.
+/// Unsigned 8-bit integer.
 using u8 = std::uint8_t;
+/// Unsigned 16-bit integer.
 using u16 = std::uint16_t;
+/// Unsigned 32-bit integer.
 using u32 = std::uint32_t;
+/// Unsigned 64-bit integer.
 using u64 = std::uint64_t;
+/// Unsigned integer with pointer width.
 using usize = std::uintptr_t;
+/// Unsigned integer capable of holding a pointer.
 using uptr = std::uintptr_t;
 
+/// Signed 8-bit integer.
 using i8 = std::int8_t;
+/// Signed 16-bit integer.
 using i16 = std::int16_t;
+/// Signed 32-bit integer.
 using i32 = std::int32_t;
+/// Signed 64-bit integer.
 using i64 = std::int64_t;
+/// Signed integer with pointer width.
 using isize = std::intptr_t;
+/// Signed integer capable of holding a pointer.
 using iptr = std::intptr_t;
 
+/// Floating-point representation shared by physical quantity aliases.
 using common_rep_t = float;
 
 /// Type for frequency represented in hertz. We use u32 because sub 1-hertz
@@ -69,6 +82,7 @@ using hertz = quantity<si::hertz, u32>;
 /// Type for acceleration represented in the force applied by gravity at sea
 /// level.
 using acceleration = quantity<si::metre / pow<2>(si::second), common_rep_t>;
+/// Velocity in metres per second.
 using velocity = quantity<si::metre / si::second, common_rep_t>;
 
 /// Type for current represented in amps.
