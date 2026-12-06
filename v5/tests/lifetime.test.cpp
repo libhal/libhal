@@ -324,6 +324,35 @@ hal::static_ref<i2c> static_no_destroy_bus()
   return bus;
 }
 
+struct bus_pair
+{
+  fake_i2c first{ 8 };
+  fake_i2c second{ 9 };
+};
+
+hal::static_ref<bus_pair> static_pair()
+{
+  static bus_pair pair;
+  return pair;
+}
+
+hal::static_ref<bus_pair const> static_const_pair()
+{
+  static bus_pair const pair;
+  return pair;
+}
+
+// member() only accepts data members of the referenced type
+template<class T, class P>
+concept can_project =
+  requires(hal::static_ref<T> p_ref, P p_member) { p_ref.member(p_member); };
+static_assert(can_project<bus_pair, fake_i2c bus_pair::*>);
+static_assert(not can_project<bus_pair, int fake_i2c::*>);
+static_assert(not can_project<bus_pair, void (bus_pair::*)()>);
+static_assert(
+  std::is_same_v<decltype(static_const_pair().member(&bus_pair::first)),
+                 hal::static_ref<fake_i2c const>>);
+
 static_assert(sizeof(hal::ref<i2c>) == sizeof(void*));
 static_assert(sizeof(hal::static_ref<i2c>) == sizeof(void*));
 static_assert(std::is_trivially_copyable_v<hal::ref<i2c>>);
@@ -377,6 +406,31 @@ void lifetime_test()
 
     // Exercise + Verify
     expect(that % 2 == make().read());
+  };
+
+  "member() refers to a member of the static object"_test = []() {
+    // Setup
+    auto const pair = static_pair();
+
+    // Exercise
+    hal::static_ref<fake_i2c> const first = pair.member(&bus_pair::first);
+    hal::static_ref<i2c> const second = pair.member(&bus_pair::second);
+
+    // Verify
+    expect(&pair->first == &first.get());
+    expect(&pair->second == &second.get());
+    expect(that % 9 == sensor(second).read());
+  };
+
+  "member() of a const static_ref is const"_test = []() {
+    // Setup
+    auto const pair = static_const_pair();
+
+    // Exercise
+    auto const first = pair.member(&bus_pair::first);
+
+    // Verify
+    expect(&pair->first == &first.get());
   };
 
   "unsafe_assume_static() over a startup arena"_test = []() {

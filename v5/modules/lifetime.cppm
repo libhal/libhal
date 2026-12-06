@@ -24,8 +24,8 @@ import :functional;
  * objects whose lifetime is controlled at runtime.
  *
  * Borrowing:
- *  static_ref<T>      proven static storage (consteval or
- *                     unsafe_assume_static())
+ *  static_ref<T>      proven static storage (consteval, member() of another
+ *                     static_ref, or unsafe_assume_static())
  *  ref<T>             borrow of a static, local, or owned object
  *
  * Owning:
@@ -290,6 +290,45 @@ public:
     return static_ref(unchecked{}, p_ref);
   }
 
+  /**
+   * @brief Reference a data member of the referenced object
+   *
+   * A member of a static object is static too, so the result needs no
+   * unchecked step. Use it to hand out one part of a static object.
+   *
+   * ```cpp
+   * struct bus_pair
+   * {
+   *   my_i2c first;
+   *   my_i2c second;
+   * };
+   *
+   * hal::static_ref<bus_pair> buses()
+   * {
+   *   static bus_pair pair;
+   *   return pair;
+   * }
+   *
+   * // A static_ref to buses().second, without unsafe_assume_static()
+   * hal::static_ref<my_i2c> second = buses().member(&bus_pair::second);
+   * ```
+   *
+   * If T is const, the result refers to a const member.
+   *
+   * @tparam M - the member's type
+   * @param p_member - pointer to a data member of T
+   * @return static_ref - reference to that member of the referenced object
+   */
+  template<class M>
+    requires std::is_object_v<M>
+  [[nodiscard]] constexpr auto member(
+    M std::remove_const_t<T>::* p_member) const noexcept
+  {
+    using result = std::conditional_t<std::is_const_v<T>, M const, M>;
+    return static_ref<result>(typename static_ref<result>::unchecked{},
+                              m_ptr->*p_member);
+  }
+
   /// @return T& - the referenced object
   [[nodiscard]] constexpr T& get() const noexcept
   {
@@ -307,6 +346,9 @@ public:
   }
 
 private:
+  template<class U>
+  friend class static_ref;
+
   struct unchecked
   {};
   constexpr static_ref(unchecked, T& p_ref) noexcept
