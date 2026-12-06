@@ -294,12 +294,23 @@ public:
    * @brief Reference a data member of the referenced object
    *
    * A member of a static object is static too, so the result needs no
-   * unchecked step. Use it to hand out one part of a static object, such as
-   * one half of an endpoint pair.
+   * unchecked step. Use it to hand out one part of a static object.
    *
    * ```cpp
-   * hal::static_ref<pair> both = pairs();
-   * hal::static_ref<in_half> in = both.member(&pair::in);
+   * struct bus_pair
+   * {
+   *   my_i2c first;
+   *   my_i2c second;
+   * };
+   *
+   * hal::static_ref<bus_pair> buses()
+   * {
+   *   static bus_pair pair;
+   *   return pair;
+   * }
+   *
+   * // A static_ref to buses().second, without unsafe_assume_static()
+   * hal::static_ref<my_i2c> second = buses().member(&bus_pair::second);
    * ```
    *
    * If T is const, the result refers to a const member.
