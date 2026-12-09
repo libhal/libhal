@@ -114,6 +114,282 @@ using teslas = quantity<si::tesla, common_rep_t>;
 using newton_meter = quantity<si::newton * si::metre, common_rep_t>;
 
 /**
+ * @brief Standard gravity, g, exactly 9.80665 m/s²
+ *
+ * The unit accelerometer datasheets give their sensitivity in. mp-units has
+ * standard gravity only as a constant, which can't take an SI prefix, so
+ * libhal defines it as a unit.
+ */
+inline constexpr struct standard_gravity final
+  : named_unit<symbol_text{ u8"g₀", "g_0" },
+               mag_ratio<980'665, 100'000> * si::metre / square(si::second)>
+{
+} standard_gravity;
+
+// Sensor readings: whole numbers of a small unit in an i64. Each holds about
+// ±9.2 × 10¹² of the base unit in steps of one micro unit (one nano unit for
+// the magnetometer), so a reading, the product of two readings and a long
+// running total don't overflow. Divide them only by constants: dividing an
+// i64 by a value known only at run time is slow on 32-bit microcontrollers.
+
+/// Current in whole microamperes
+using microamperes = quantity<si::micro<si::ampere>, i64>;
+/// Voltage in whole microvolts
+using microvolts = quantity<si::micro<si::volt>, i64>;
+/// Length in whole micrometers
+using micrometers = quantity<si::micro<si::metre>, i64>;
+/// Angular velocity in whole microdegrees per second
+using microdegrees_per_second =
+  quantity<si::micro<angular::degree> / si::second, i64>;
+/// Acceleration in whole millionths of standard gravity (µg)
+using micro_gravity = quantity<si::micro<standard_gravity>, i64>;
+/// Magnetic flux density in whole nanoteslas
+using nanoteslas = quantity<si::nano<si::tesla>, i64>;
+
+/// The number types a sensor reading converts to: integers round to the
+/// nearest step, floating point keeps the fraction
+template<class Rep>
+concept sensor_conversion_rep = std::integral<Rep> or std::floating_point<Rep>;
+}  // namespace hal::inline v5
+
+namespace hal::inline v5::detail {
+/**
+ * @brief p_value × p_numerator / p_denominator as `Rep`
+ *
+ * Integers round half away from zero. The arguments are constants in every
+ * caller, so the compiler can turn the division into cheaper operations.
+ */
+template<class Rep>
+[[nodiscard]] constexpr Rep rescale(i64 p_value,
+                                    i64 p_numerator,
+                                    i64 p_denominator)
+{
+  if constexpr (std::floating_point<Rep>) {
+    return static_cast<Rep>(p_value) *
+           (static_cast<Rep>(p_numerator) / static_cast<Rep>(p_denominator));
+  } else {
+    auto const product = p_value * p_numerator;
+    auto const half = p_denominator / 2;
+    auto const rounded = (product >= 0) ? (product + half) : (product - half);
+    return static_cast<Rep>(rounded / p_denominator);
+  }
+}
+}  // namespace hal::inline v5::detail
+
+export namespace hal::inline v5 {
+/**
+ * @brief A current in amperes
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole amperes; `float`
+ * keeps the fraction
+ * @param p_current - a reading
+ * @return the current in amperes
+ */
+template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<si::ampere, Rep> to_amperes(
+  microamperes p_current)
+{
+  return detail::rescale<Rep>(
+           p_current.numerical_value_in(p_current.unit), 1, 1'000'000) *
+         si::ampere;
+}
+
+/**
+ * @brief A current in milliamperes
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole milliamperes;
+ * `float` keeps the fraction
+ * @param p_current - a reading
+ * @return the current in milliamperes
+ */
+template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<si::milli<si::ampere>, Rep> to_milliamperes(
+  microamperes p_current)
+{
+  return detail::rescale<Rep>(
+           p_current.numerical_value_in(p_current.unit), 1, 1'000) *
+         si::milli<si::ampere>;
+}
+
+/**
+ * @brief A voltage in volts
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole volts; `float`
+ * keeps the fraction
+ * @param p_voltage - a reading
+ * @return the voltage in volts
+ */
+template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<si::volt, Rep> to_volts(microvolts p_voltage)
+{
+  return detail::rescale<Rep>(
+           p_voltage.numerical_value_in(p_voltage.unit), 1, 1'000'000) *
+         si::volt;
+}
+
+/**
+ * @brief A voltage in millivolts
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole millivolts; `float`
+ * keeps the fraction
+ * @param p_voltage - a reading
+ * @return the voltage in millivolts
+ */
+template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<si::milli<si::volt>, Rep> to_millivolts(
+  microvolts p_voltage)
+{
+  return detail::rescale<Rep>(
+           p_voltage.numerical_value_in(p_voltage.unit), 1, 1'000) *
+         si::milli<si::volt>;
+}
+
+/**
+ * @brief A length in meters
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole meters; `float`
+ * keeps the fraction
+ * @param p_length - a reading
+ * @return the length in meters
+ */
+template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<si::metre, Rep> to_meters(micrometers p_length)
+{
+  return detail::rescale<Rep>(
+           p_length.numerical_value_in(p_length.unit), 1, 1'000'000) *
+         si::metre;
+}
+
+/**
+ * @brief A length in millimeters
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole millimeters;
+ * `float` keeps the fraction
+ * @param p_length - a reading
+ * @return the length in millimeters
+ */
+template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<si::milli<si::metre>, Rep> to_millimeters(
+  micrometers p_length)
+{
+  return detail::rescale<Rep>(
+           p_length.numerical_value_in(p_length.unit), 1, 1'000) *
+         si::milli<si::metre>;
+}
+
+/**
+ * @brief An angular velocity in degrees per second
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole degrees per second;
+ * `float` keeps the fraction
+ * @param p_speed - a reading
+ * @return the angular velocity in degrees per second
+ */
+template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<angular::degree / si::second, Rep>
+to_degrees_per_second(microdegrees_per_second p_speed)
+{
+  return detail::rescale<Rep>(
+           p_speed.numerical_value_in(p_speed.unit), 1, 1'000'000) *
+         (angular::degree / si::second);
+}
+
+/**
+ * @brief An angular velocity in revolutions per minute
+ *
+ * One revolution per minute is 6 degrees per second.
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole rpm; `float` keeps
+ * the fraction
+ * @param p_speed - a reading
+ * @return the angular velocity in revolutions per minute
+ */
+template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<angular::revolution / si::minute, Rep> to_rpm(
+  microdegrees_per_second p_speed)
+{
+  return detail::rescale<Rep>(
+           p_speed.numerical_value_in(p_speed.unit), 1, 6'000'000) *
+         (angular::revolution / si::minute);
+}
+
+/**
+ * @brief An acceleration in standard gravity, g
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole g; `float` keeps the
+ * fraction
+ * @param p_acceleration - a reading
+ * @return the acceleration in g
+ */
+template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<standard_gravity, Rep> to_gravity(
+  micro_gravity p_acceleration)
+{
+  return detail::rescale<Rep>(
+           p_acceleration.numerical_value_in(p_acceleration.unit),
+           1,
+           1'000'000) *
+         standard_gravity;
+}
+
+/**
+ * @brief An acceleration in thousandths of standard gravity, mg
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole mg; `float` keeps
+ * the fraction
+ * @param p_acceleration - a reading
+ * @return the acceleration in mg
+ */
+template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<si::milli<standard_gravity>, Rep>
+to_milli_gravity(micro_gravity p_acceleration)
+{
+  return detail::rescale<Rep>(
+           p_acceleration.numerical_value_in(p_acceleration.unit), 1, 1'000) *
+         si::milli<standard_gravity>;
+}
+
+/**
+ * @brief An acceleration in meters per second squared
+ *
+ * One g is exactly 9.80665 m/s². The integer form holds readings up to about
+ * ±9.4 × 10⁶ g, far past any accelerometer.
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole m/s²; `float` keeps
+ * the fraction
+ * @param p_acceleration - a reading
+ * @return the acceleration in m/s²
+ */
+template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<si::metre / square(si::second), Rep>
+to_meters_per_second_squared(micro_gravity p_acceleration)
+{
+  // µg × 9.80665 / 10⁶ = µg × 980,665 / 10¹¹
+  return detail::rescale<Rep>(
+           p_acceleration.numerical_value_in(p_acceleration.unit),
+           980'665,
+           100'000'000'000) *
+         (si::metre / square(si::second));
+}
+
+/**
+ * @brief A magnetic flux density in microteslas
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole microteslas; `float`
+ * keeps the fraction
+ * @param p_field - a reading
+ * @return the magnetic flux density in microteslas
+ */
+template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<si::micro<si::tesla>, Rep> to_microteslas(
+  nanoteslas p_field)
+{
+  return detail::rescale<Rep>(
+           p_field.numerical_value_in(p_field.unit), 1, 1'000) *
+         si::micro<si::tesla>;
+}
+
+/**
  * @brief A value on a scale, from `lower` to `upper`
  *
  * Converts into a `hal::upercent` or `hal::spercent`, so an API that takes a
