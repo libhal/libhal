@@ -88,61 +88,59 @@ private:
 /**
  * @brief Linear distance hardware abstraction interface
  *
- * Examples of distance encoder are:
+ * A distance sensor reports either the distance to an object or how far
+ * something has moved along a line. Examples of distance sensors are:
  *
  *    - Linear Potentiometers
- *    - LIDAR or TOF (time of flight) sensor
- *    - Ultrasonic range finder
+ *    - LIDAR or TOF (time of flight) sensors
+ *    - Ultrasonic range finders
  *    - Infrared Distance Sensors
  *    - Linear Quadrature Encoders
  *    - Linear Incremental Encoders
  *    - Linear Absolute Encoders
  *    - Linear Magnetic Encoders
  *
- * Distance sensors can be relative or absolute. Relative position means that
- * the sensor can only see changes in rotation from where measurement started.
- * In other words, at application start, relative encoders will start at 0.
- * Absolute encoders know their position at all times. At application start, the
- * absolute encoder will be able to determine its exact orientation relative to
- * a frame of reference when read.
+ * Distance sensors can be relative or absolute. A relative sensor only sees
+ * movement since measurement started, so it reads 0 at application start. An
+ * absolute sensor knows its position, or the distance to its target, as soon
+ * as it is read.
  *
- * Examples of relative rotation sensors are:
+ * Examples of relative distance sensors are:
  *
- *    - Quadrature Encoders
- *    - Incremental Encoders
+ *    - Linear Quadrature Encoders
+ *    - Linear Incremental Encoders
  *
- * Examples of absolute rotation sensors are:
+ * Examples of absolute distance sensors are:
  *
- *    - Potentiometers
- *    - Absolute Encoders
- *    - Rotary Magnetic Encoders
- *    - IMUs
+ *    - Linear Potentiometers
+ *    - Linear Absolute Encoders
+ *    - LIDAR, TOF, ultrasonic and infrared range finders
  *
- * Distance sensors can also be finite or infinite. Finite meaning that the
- * angle that can be reported is a fixed amount for the device. Infinite means
- * that the encoder can continue rotating and adding more to its angle reading
- * forever. Infinite rotation sensors tend to not have a physical stop that
- * limits how much they can be rotated.
+ * Distance sensors can also be finite or infinite. A finite sensor reports
+ * within a fixed range, such as a potentiometer's travel or a range finder's
+ * maximum distance. An infinite sensor keeps adding to its reading for as long
+ * as the thing it measures moves, such as an encoder on a conveyor belt. Its
+ * reading is signed and never wraps: micrometers in an i64 reach about 9.2
+ * billion kilometers, so a lifetime of travel fits.
  *
- * Examples of finite rotation sensors are:
+ * Examples of finite distance sensors are:
  *
- *    - Potentiometers
- *    - Absolute Encoders
- *    - IMUs
+ *    - Linear Potentiometers
+ *    - Linear Absolute Encoders
+ *    - LIDAR, TOF, ultrasonic and infrared range finders
  *
- * Examples of infinite rotation sensors are:
+ * Examples of infinite distance sensors are:
  *
- *    - Rotary Magnetic Encoders
- *    - Quadrature Encoders
- *    - Incremental Encoders
+ *    - Linear Quadrature Encoders
+ *    - Linear Incremental Encoders
+ *    - Linear Magnetic Encoders
  *
- * This interface does not provide a means to determine these attributes of a
- * rotation sensor as this is an application architecture decision. Drivers that
- * implement this interface should document what kind of distance sensor it is
- * such that a developer can determine its applicability to their application.
- * The context of which sensor ought to be used for an application is solely
- * known at architecture definition time and software should not be expected to
- * at runtime, if the right type of rotation sensor was passed into the object.
+ * This interface does not report these attributes, because choosing a sensor
+ * is an application architecture decision. Drivers that implement this
+ * interface should document what kind of distance sensor they are, so a
+ * developer can judge whether one fits their application. Software should not
+ * be expected to check at run time whether it was given the right kind of
+ * sensor.
  */
 export class distance_sensor
 {
