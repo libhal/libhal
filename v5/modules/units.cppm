@@ -119,9 +119,13 @@ using newton_meter = quantity<si::newton * si::metre, common_rep_t>;
  * The unit accelerometer datasheets give their sensitivity in. mp-units has
  * standard gravity only as a constant, which can't take an SI prefix, so
  * libhal defines it as a unit.
+ *
+ * Its symbol is a plain `g`, as datasheets write it, so it prints with any
+ * font. That is also the gram's symbol: printed alone, the unit is only clear
+ * from its context.
  */
 inline constexpr struct standard_gravity final
-  : named_unit<symbol_text{ u8"g₀", "g_0" },
+  : named_unit<"g",
                mag_ratio<980'665, 100'000> * si::metre / square(si::second)>
 {
 } standard_gravity;
