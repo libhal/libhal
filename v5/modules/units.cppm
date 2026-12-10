@@ -31,87 +31,368 @@ using namespace mp_units;
  * drivers.
  *
  */
-export namespace hal::inline v5 {
+namespace hal::inline v5 {
 
 /// The standard time durations in libhal std::chrono::nanoseconds
-using time_duration = std::chrono::nanoseconds;
+export using time_duration = std::chrono::nanoseconds;
 
 /// Standard type for bytes in libhal.
 /// Libhal does not use `std::byte` because it has a number of annoyances that
 /// results in more verbose code, usually a lot of static_casts, without much
 /// benefit. Thus hal::byte was created.
-using byte = std::uint8_t;
+export using byte = std::uint8_t;
 
 // Shortened versions of the standard integers. Integer names adopted from the
 // Rust and Zig.
 /// Unsigned 8-bit integer.
-using u8 = std::uint8_t;
+export using u8 = std::uint8_t;
 /// Unsigned 16-bit integer.
-using u16 = std::uint16_t;
+export using u16 = std::uint16_t;
 /// Unsigned 32-bit integer.
-using u32 = std::uint32_t;
+export using u32 = std::uint32_t;
 /// Unsigned 64-bit integer.
-using u64 = std::uint64_t;
+export using u64 = std::uint64_t;
 /// Unsigned integer with pointer width.
-using usize = std::uintptr_t;
+export using usize = std::uintptr_t;
 /// Unsigned integer capable of holding a pointer.
-using uptr = std::uintptr_t;
+export using uptr = std::uintptr_t;
 
 /// Signed 8-bit integer.
-using i8 = std::int8_t;
+export using i8 = std::int8_t;
 /// Signed 16-bit integer.
-using i16 = std::int16_t;
+export using i16 = std::int16_t;
 /// Signed 32-bit integer.
-using i32 = std::int32_t;
+export using i32 = std::int32_t;
 /// Signed 64-bit integer.
-using i64 = std::int64_t;
+export using i64 = std::int64_t;
 /// Signed integer with pointer width.
-using isize = std::intptr_t;
+export using isize = std::intptr_t;
 /// Signed integer capable of holding a pointer.
-using iptr = std::intptr_t;
+export using iptr = std::intptr_t;
 
 /// Floating-point representation shared by physical quantity aliases.
-using common_rep_t = float;
+export using common_rep_t = float;
 
 /// Type for frequency represented in hertz. We use u32 because sub 1-hertz
 /// frequencies are seldom used in application. In general, the whole number
 /// part of a frequency is more important than the decimal parts, so no need to
 /// pay for floating point operations on frequency values.
-using hertz = quantity<si::hertz, u32>;
+export using hertz = quantity<si::hertz, u32>;
 
 /// Type for acceleration represented in the force applied by gravity at sea
 /// level.
-using acceleration = quantity<si::metre / pow<2>(si::second), common_rep_t>;
+export using acceleration =
+  quantity<si::metre / pow<2>(si::second), common_rep_t>;
 /// Velocity in metres per second.
-using velocity = quantity<si::metre / si::second, common_rep_t>;
+export using velocity = quantity<si::metre / si::second, common_rep_t>;
 
 /// Type for current represented in amps.
-using amperes = quantity<si::ampere, common_rep_t>;
+export using amperes = quantity<si::ampere, common_rep_t>;
 
 /// Type for voltage represented in volts.
-using volts = quantity<si::volt, common_rep_t>;
+export using volts = quantity<si::volt, common_rep_t>;
 
 /// Type for temperature represented in kelvin.
-using kelvin = quantity<si::kelvin, common_rep_t>;
+export using kelvin = quantity<si::kelvin, common_rep_t>;
 
 /// Type for angle represented in proportion of a revolution.
-using revolutions = quantity<angular::revolution, common_rep_t>;
+export using revolutions = quantity<angular::revolution, common_rep_t>;
 
 /// Type for angular velocity represented in revolutions per second
-using angular_velocity =
+export using angular_velocity =
   quantity<angular::revolution / si::second, common_rep_t>;
 
 /// Type for rotational velocity represented in RPMs (revolutions per minute).
-using rpm = quantity<angular::revolution / si::minute, common_rep_t>;
+export using rpm = quantity<angular::revolution / si::minute, common_rep_t>;
 
 /// Type for length represented in meters.
-using meters = quantity<si::metre, common_rep_t>;
+export using meters = quantity<si::metre, common_rep_t>;
 
 /// Type for magnetic field represented in gauss.
-using teslas = quantity<si::tesla, common_rep_t>;
+export using teslas = quantity<si::tesla, common_rep_t>;
 
 /// Type for torque represented in newton meters.
-using newton_meter = quantity<si::newton * si::metre, common_rep_t>;
+export using newton_meter = quantity<si::newton * si::metre, common_rep_t>;
+
+/**
+ * @brief Standard gravity, g, exactly 9.80665 m/s²
+ *
+ * The unit accelerometer datasheets give their sensitivity in. mp-units has
+ * standard gravity only as a constant, which can't take an SI prefix, so
+ * libhal defines it as a unit.
+ *
+ * Its symbol is a plain `g`, as datasheets write it, so it prints with any
+ * font. That is also the gram's symbol: printed alone, the unit is only clear
+ * from its context.
+ */
+export inline constexpr struct standard_gravity final
+  : named_unit<"g",
+               mag_ratio<980'665, 100'000> * si::metre / square(si::second)>
+{
+} standard_gravity;  ///< The standard gravity unit, for `si::micro<>`
+
+// Sensor readings: whole numbers of a small unit in an i64. Each holds about
+// ±9.2 × 10¹² of the base unit in steps of one micro unit (one nano unit for
+// the magnetometer), so a reading, the product of two readings and a long
+// running total don't overflow. Divide them only by constants: dividing an
+// i64 by a value known only at run time is slow on 32-bit microcontrollers.
+
+/// Current in whole microamperes
+export using microamperes = quantity<si::micro<si::ampere>, i64>;
+/// Voltage in whole microvolts
+export using microvolts = quantity<si::micro<si::volt>, i64>;
+/// Length in whole micrometers
+export using micrometers = quantity<si::micro<si::metre>, i64>;
+/// Angular velocity in whole microdegrees per second
+export using microdegrees_per_second =
+  quantity<si::micro<angular::degree> / si::second, i64>;
+/// Acceleration in whole millionths of standard gravity (µg)
+export using micro_gravity = quantity<si::micro<standard_gravity>, i64>;
+/// Magnetic flux density in whole nanoteslas
+export using nanoteslas = quantity<si::nano<si::tesla>, i64>;
+
+/// The number types a sensor reading converts to: integers round to the
+/// nearest step, floating point keeps the fraction
+export template<class Rep>
+concept sensor_conversion_rep = std::integral<Rep> or std::floating_point<Rep>;
+}  // namespace hal::inline v5
+
+namespace hal::inline v5::detail {
+/**
+ * @brief p_value × p_numerator / p_denominator as `Rep`
+ *
+ * Integers round half away from zero. The arguments are constants in every
+ * caller, so the compiler can turn the division into cheaper operations.
+ */
+template<class Rep>
+[[nodiscard]] constexpr Rep rescale(i64 p_value,
+                                    i64 p_numerator,
+                                    i64 p_denominator)
+{
+  if constexpr (std::floating_point<Rep>) {
+    return static_cast<Rep>(p_value) *
+           (static_cast<Rep>(p_numerator) / static_cast<Rep>(p_denominator));
+  } else {
+    auto const product = p_value * p_numerator;
+    auto const half = p_denominator / 2;
+    auto const rounded = (product >= 0) ? (product + half) : (product - half);
+    return static_cast<Rep>(rounded / p_denominator);
+  }
+}
+}  // namespace hal::inline v5::detail
+
+namespace hal::inline v5 {
+/**
+ * @brief A current in amperes
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole amperes; `float`
+ * keeps the fraction
+ * @param p_current - a reading
+ * @return the current in amperes
+ */
+export template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<si::ampere, Rep> to_amperes(
+  microamperes p_current)
+{
+  return detail::rescale<Rep>(
+           p_current.numerical_value_in(p_current.unit), 1, 1'000'000) *
+         si::ampere;
+}
+
+/**
+ * @brief A current in milliamperes
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole milliamperes;
+ * `float` keeps the fraction
+ * @param p_current - a reading
+ * @return the current in milliamperes
+ */
+export template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<si::milli<si::ampere>, Rep> to_milliamperes(
+  microamperes p_current)
+{
+  return detail::rescale<Rep>(
+           p_current.numerical_value_in(p_current.unit), 1, 1'000) *
+         si::milli<si::ampere>;
+}
+
+/**
+ * @brief A voltage in volts
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole volts; `float`
+ * keeps the fraction
+ * @param p_voltage - a reading
+ * @return the voltage in volts
+ */
+export template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<si::volt, Rep> to_volts(microvolts p_voltage)
+{
+  return detail::rescale<Rep>(
+           p_voltage.numerical_value_in(p_voltage.unit), 1, 1'000'000) *
+         si::volt;
+}
+
+/**
+ * @brief A voltage in millivolts
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole millivolts; `float`
+ * keeps the fraction
+ * @param p_voltage - a reading
+ * @return the voltage in millivolts
+ */
+export template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<si::milli<si::volt>, Rep> to_millivolts(
+  microvolts p_voltage)
+{
+  return detail::rescale<Rep>(
+           p_voltage.numerical_value_in(p_voltage.unit), 1, 1'000) *
+         si::milli<si::volt>;
+}
+
+/**
+ * @brief A length in meters
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole meters; `float`
+ * keeps the fraction
+ * @param p_length - a reading
+ * @return the length in meters
+ */
+export template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<si::metre, Rep> to_meters(micrometers p_length)
+{
+  return detail::rescale<Rep>(
+           p_length.numerical_value_in(p_length.unit), 1, 1'000'000) *
+         si::metre;
+}
+
+/**
+ * @brief A length in millimeters
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole millimeters;
+ * `float` keeps the fraction
+ * @param p_length - a reading
+ * @return the length in millimeters
+ */
+export template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<si::milli<si::metre>, Rep> to_millimeters(
+  micrometers p_length)
+{
+  return detail::rescale<Rep>(
+           p_length.numerical_value_in(p_length.unit), 1, 1'000) *
+         si::milli<si::metre>;
+}
+
+/**
+ * @brief An angular velocity in degrees per second
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole degrees per second;
+ * `float` keeps the fraction
+ * @param p_speed - a reading
+ * @return the angular velocity in degrees per second
+ */
+export template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<angular::degree / si::second, Rep>
+to_degrees_per_second(microdegrees_per_second p_speed)
+{
+  return detail::rescale<Rep>(
+           p_speed.numerical_value_in(p_speed.unit), 1, 1'000'000) *
+         (angular::degree / si::second);
+}
+
+/**
+ * @brief An angular velocity in revolutions per minute
+ *
+ * One revolution per minute is 6 degrees per second.
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole rpm; `float` keeps
+ * the fraction
+ * @param p_speed - a reading
+ * @return the angular velocity in revolutions per minute
+ */
+export template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<angular::revolution / si::minute, Rep> to_rpm(
+  microdegrees_per_second p_speed)
+{
+  return detail::rescale<Rep>(
+           p_speed.numerical_value_in(p_speed.unit), 1, 6'000'000) *
+         (angular::revolution / si::minute);
+}
+
+/**
+ * @brief An acceleration in standard gravity, g
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole g; `float` keeps the
+ * fraction
+ * @param p_acceleration - a reading
+ * @return the acceleration in g
+ */
+export template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<standard_gravity, Rep> to_gravity(
+  micro_gravity p_acceleration)
+{
+  return detail::rescale<Rep>(
+           p_acceleration.numerical_value_in(p_acceleration.unit),
+           1,
+           1'000'000) *
+         standard_gravity;
+}
+
+/**
+ * @brief An acceleration in thousandths of standard gravity, mg
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole mg; `float` keeps
+ * the fraction
+ * @param p_acceleration - a reading
+ * @return the acceleration in mg
+ */
+export template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<si::milli<standard_gravity>, Rep>
+to_milli_gravity(micro_gravity p_acceleration)
+{
+  return detail::rescale<Rep>(
+           p_acceleration.numerical_value_in(p_acceleration.unit), 1, 1'000) *
+         si::milli<standard_gravity>;
+}
+
+/**
+ * @brief An acceleration in meters per second squared
+ *
+ * One g is exactly 9.80665 m/s². The integer form holds readings up to about
+ * ±9.4 × 10⁶ g, far past any accelerometer.
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole m/s²; `float` keeps
+ * the fraction
+ * @param p_acceleration - a reading
+ * @return the acceleration in m/s²
+ */
+export template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<si::metre / square(si::second), Rep>
+to_meters_per_second_squared(micro_gravity p_acceleration)
+{
+  // µg × 9.80665 / 10⁶ = µg × 980,665 / 10¹¹
+  return detail::rescale<Rep>(
+           p_acceleration.numerical_value_in(p_acceleration.unit),
+           980'665,
+           100'000'000'000) *
+         (si::metre / square(si::second));
+}
+
+/**
+ * @brief A magnetic flux density in microteslas
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole microteslas; `float`
+ * keeps the fraction
+ * @param p_field - a reading
+ * @return the magnetic flux density in microteslas
+ */
+export template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<si::micro<si::tesla>, Rep> to_microteslas(
+  nanoteslas p_field)
+{
+  return detail::rescale<Rep>(
+           p_field.numerical_value_in(p_field.unit), 1, 1'000) *
+         si::micro<si::tesla>;
+}
 
 /**
  * @brief A value on a scale, from `lower` to `upper`
@@ -145,7 +426,7 @@ using newton_meter = quantity<si::newton * si::metre, common_rep_t>;
  * @tparam T - the type of the value and its bounds: an integer of 32 bits or
  * fewer, or a floating point type
  */
-template<class T = u16>
+export template<class T = u16>
   requires((std::integral<T> and (sizeof(T) <= 4)) or std::floating_point<T>)
 struct scale
 {
@@ -230,7 +511,7 @@ scale(Value, Lower, Upper) -> scale<u16>;
  *
  * @tparam T - the unsigned integer that holds it
  */
-template<std::unsigned_integral T>
+export template<std::unsigned_integral T>
 class upercent
 {
 public:
@@ -346,7 +627,7 @@ private:
  *
  * @tparam T - the signed integer that holds it
  */
-template<std::signed_integral T>
+export template<std::signed_integral T>
 class spercent
 {
 public:
@@ -448,17 +729,17 @@ private:
 };
 
 /// 0% to 100% in 0 to 255
-using upercent8 = upercent<u8>;
+export using upercent8 = upercent<u8>;
 /// 0% to 100% in 0 to 65,535
-using upercent16 = upercent<u16>;
+export using upercent16 = upercent<u16>;
 /// 0% to 100% in 0 to 4,294,967,295
-using upercent32 = upercent<u32>;
+export using upercent32 = upercent<u32>;
 /// -100% to 100% in -127 to 127
-using spercent8 = spercent<i8>;
+export using spercent8 = spercent<i8>;
 /// -100% to 100% in -32,767 to 32,767
-using spercent16 = spercent<i16>;
+export using spercent16 = spercent<i16>;
 /// -100% to 100% in -2,147,483,647 to 2,147,483,647
-using spercent32 = spercent<i32>;
+export using spercent32 = spercent<i32>;
 
 /**
  * @brief Set of possible pin mode resistor settings.
@@ -467,7 +748,7 @@ using spercent32 = spercent<i32>;
  * used.
  *
  */
-enum class pin_resistor : u8
+export enum class pin_resistor : u8
 {
   /// No pull up. This will cause the pin to float. This may be desirable if the
   /// pin has an external resistor attached or if the signal is sensitive to

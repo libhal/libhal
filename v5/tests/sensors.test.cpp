@@ -23,6 +23,13 @@ using angular::unit_symbols::rev;
 
 namespace {
 
+/// A reading of `Q` with this value in Q's unit
+template<class Q>
+constexpr Q reading(hal::i64 p_value)
+{
+  return p_value * Q::reference;
+}
+
 // =============================================================================
 // current_sensor
 // =============================================================================
@@ -30,10 +37,10 @@ namespace {
 class test_current_sensor : public hal::current_sensor
 {
 public:
-  hal::amperes returned_value = 1.5f * A;
+  hal::microamperes returned_value = reading<hal::microamperes>(1'500'000);
 
 private:
-  hal::amperes driver_read() override
+  hal::microamperes driver_read() override
   {
     return returned_value;
   }
@@ -46,13 +53,51 @@ void current_sensor_test() noexcept
   "current_sensor::read() returns value from driver"_test = [&]() {
     // Setup
     test_current_sensor test;
-    test.returned_value = 2.5f * A;
+    test.returned_value = reading<hal::microamperes>(-2'500'001);
 
     // Exercise
     auto result = test.read();
 
     // Verify
-    expect((2.5f * A) == result);
+    expect(reading<hal::microamperes>(-2'500'001) == result);
+  };
+
+  "to_milliamperes() rounds to the nearest milliampere"_test = [&]() {
+    // Exercise + Verify
+    expect(that % 2 == hal::to_milliamperes(reading<hal::microamperes>(1'500))
+                         .numerical_value_in(mA));
+    expect(that % 1 == hal::to_milliamperes(reading<hal::microamperes>(1'499))
+                         .numerical_value_in(mA));
+    expect(that % -2 == hal::to_milliamperes(reading<hal::microamperes>(-1'500))
+                          .numerical_value_in(mA));
+    static_assert(
+      std::same_as<decltype(hal::to_milliamperes(hal::microamperes{})),
+                   quantity<si::milli<si::ampere>, hal::i64>>);
+  };
+
+  "to_amperes<float>() keeps the fraction"_test = [&]() {
+    // Exercise
+    auto const amps =
+      hal::to_amperes<float>(reading<hal::microamperes>(-2'500'000));
+
+    // Verify
+    expect(that % -2.5f == amps.numerical_value_in(A));
+    expect(that % -3 == hal::to_amperes(reading<hal::microamperes>(-2'500'000))
+                          .numerical_value_in(A));
+  };
+
+  "the product of two readings doesn't overflow"_test = [&]() {
+    // Setup
+    // 48 V at 50 A, 2.4 kW, which overflows an i32 in µW
+    auto const current = reading<hal::microamperes>(50'000'000);
+    auto const voltage = reading<hal::microvolts>(48'000'000);
+
+    // Exercise
+    auto const power = current * voltage;
+
+    // Verify
+    expect(that % 2'400'000'000'000'000 ==
+           power.numerical_value_in(si::pico<si::watt>));
   };
 }
 
@@ -63,10 +108,10 @@ void current_sensor_test() noexcept
 class test_volt_sensor : public hal::volt_sensor
 {
 public:
-  hal::volts returned_value = 3.3f * V;
+  hal::microvolts returned_value = reading<hal::microvolts>(3'300'000);
 
 private:
-  hal::volts driver_read() override
+  hal::microvolts driver_read() override
   {
     return returned_value;
   }
@@ -79,13 +124,24 @@ void volt_sensor_test() noexcept
   "volt_sensor::read() returns value from driver"_test = [&]() {
     // Setup
     test_volt_sensor test;
-    test.returned_value = 5.0f * V;
+    test.returned_value = reading<hal::microvolts>(5'000'000);
 
     // Exercise
     auto result = test.read();
 
     // Verify
-    expect((5.0f * V) == result);
+    expect(reading<hal::microvolts>(5'000'000) == result);
+  };
+
+  "to_volts() and to_millivolts() convert a reading"_test = [&]() {
+    // Setup
+    auto const voltage = reading<hal::microvolts>(3'300'400);
+
+    // Exercise + Verify
+    expect(that % 3 == hal::to_volts(voltage).numerical_value_in(V));
+    expect(that % 3.3004f ==
+           hal::to_volts<float>(voltage).numerical_value_in(V));
+    expect(that % 3'300 == hal::to_millivolts(voltage).numerical_value_in(mV));
   };
 }
 
@@ -96,10 +152,10 @@ void volt_sensor_test() noexcept
 class test_distance_sensor : public hal::distance_sensor
 {
 public:
-  hal::meters returned_value = 1.0f * m;
+  hal::micrometers returned_value = reading<hal::micrometers>(1'000'000);
 
 private:
-  hal::meters driver_read() override
+  hal::micrometers driver_read() override
   {
     return returned_value;
   }
@@ -112,13 +168,24 @@ void distance_sensor_test() noexcept
   "distance_sensor::read() returns value from driver"_test = [&]() {
     // Setup
     test_distance_sensor test;
-    test.returned_value = 0.5f * m;
+    test.returned_value = reading<hal::micrometers>(500'000);
 
     // Exercise
     auto result = test.read();
 
     // Verify
-    expect((0.5f * m) == result);
+    expect(reading<hal::micrometers>(500'000) == result);
+  };
+
+  "to_meters() and to_millimeters() convert a reading"_test = [&]() {
+    // Setup
+    auto const length = reading<hal::micrometers>(1'234'567);
+
+    // Exercise + Verify
+    expect(that % 1 == hal::to_meters(length).numerical_value_in(m));
+    expect(that % 1'235 == hal::to_millimeters(length).numerical_value_in(mm));
+    expect(that % 1234.567f ==
+           hal::to_millimeters<float>(length).numerical_value_in(mm));
   };
 }
 
@@ -129,11 +196,11 @@ void distance_sensor_test() noexcept
 class test_angular_velocity_sensor : public hal::angular_velocity_sensor
 {
 public:
-  hal::angular_velocity returned_value = 90.0f * (rev / s);
-  // hal::angular_velocity returned_value = hal::angular_velocity(90.0f);
+  hal::microdegrees_per_second returned_value =
+    reading<hal::microdegrees_per_second>(90'000'000);
 
 private:
-  hal::angular_velocity driver_read() override
+  hal::microdegrees_per_second driver_read() override
   {
     return returned_value;
   }
@@ -146,13 +213,28 @@ void angular_velocity_sensor_test() noexcept
   "angular_velocity_sensor::read() returns value from driver"_test = [&]() {
     // Setup
     test_angular_velocity_sensor test;
-    test.returned_value = 180.0f * (angular::unit_symbols::rev / s);
+    test.returned_value = reading<hal::microdegrees_per_second>(-180'000'000);
 
     // Exercise
     auto result = test.read();
 
     // Verify
-    expect((180.0f * (angular::unit_symbols::rev / s)) == result);
+    expect(reading<hal::microdegrees_per_second>(-180'000'000) == result);
+  };
+
+  "to_degrees_per_second() and to_rpm() convert a reading"_test = [&]() {
+    // Setup
+    // 1,000 rpm is 6,000 degrees per second
+    auto const speed = reading<hal::microdegrees_per_second>(6'000'000'000);
+
+    // Exercise + Verify
+    expect(that % 6'000 == hal::to_degrees_per_second(speed).numerical_value_in(
+                             angular::degree / s));
+    expect(that % 1'000 ==
+           hal::to_rpm(speed).numerical_value_in(angular::revolution / min));
+    expect(that % 0.5f ==
+           hal::to_rpm<float>(reading<hal::microdegrees_per_second>(3'000'000))
+             .numerical_value_in(angular::revolution / min));
   };
 }
 
@@ -230,9 +312,9 @@ class test_accelerometer : public hal::accelerometer
 {
 public:
   hal::accelerometer::read_t returned_value{
-    .x = 0.0f * (m / pow<2>(s)),
-    .y = 0.0f * (m / pow<2>(s)),
-    .z = 9.81f * (m / pow<2>(s)),
+    .x = reading<hal::micro_gravity>(0),
+    .y = reading<hal::micro_gravity>(0),
+    .z = reading<hal::micro_gravity>(1'000'000),
   };
 
 private:
@@ -250,18 +332,37 @@ void accelerometer_test() noexcept
     // Setup
     test_accelerometer test;
     test.returned_value = {
-      .x = 1.0f * (m / pow<2>(s)),
-      .y = 2.0f * (m / pow<2>(s)),
-      .z = 3.0f * (m / pow<2>(s)),
+      .x = reading<hal::micro_gravity>(1),
+      .y = reading<hal::micro_gravity>(-2'000'000),
+      .z = reading<hal::micro_gravity>(16'000'000),
     };
 
     // Exercise
     auto result = test.read();
 
     // Verify
-    expect((1.0f * (m / pow<2>(s))) == result.x);
-    expect((2.0f * (m / pow<2>(s))) == result.y);
-    expect((3.0f * (m / pow<2>(s))) == result.z);
+    expect(reading<hal::micro_gravity>(1) == result.x);
+    expect(reading<hal::micro_gravity>(-2'000'000) == result.y);
+    expect(reading<hal::micro_gravity>(16'000'000) == result.z);
+  };
+
+  "gravity conversions convert an axis"_test = [&]() {
+    // Setup
+    auto const one_g = reading<hal::micro_gravity>(1'000'000);
+    auto const tilt = reading<hal::micro_gravity>(-707'107);
+
+    // Exercise + Verify
+    expect(that % 1 ==
+           hal::to_gravity(one_g).numerical_value_in(hal::standard_gravity));
+    expect(that % -707 == hal::to_milli_gravity(tilt).numerical_value_in(
+                            si::milli<hal::standard_gravity>));
+    // 9.80665 m/s², rounded
+    expect(that % 10 ==
+           hal::to_meters_per_second_squared(one_g).numerical_value_in(
+             m / pow<2>(s)));
+    expect(that % 9.80665f ==
+           hal::to_meters_per_second_squared<float>(one_g).numerical_value_in(
+             m / pow<2>(s)));
   };
 }
 
@@ -273,9 +374,9 @@ class test_magnetometer : public hal::magnetometer
 {
 public:
   hal::magnetometer::read_t returned_value{
-    .x = 0.0f * T,
-    .y = 0.0f * T,
-    .z = 0.0f * T,
+    .x = reading<hal::nanoteslas>(0),
+    .y = reading<hal::nanoteslas>(0),
+    .z = reading<hal::nanoteslas>(0),
   };
 
 private:
@@ -293,18 +394,20 @@ void magnetometer_test() noexcept
     // Setup
     test_magnetometer test;
     test.returned_value = {
-      .x = 0.1f * T,
-      .y = 0.2f * T,
-      .z = 0.3f * T,
+      .x = reading<hal::nanoteslas>(25'000),
+      .y = reading<hal::nanoteslas>(-5'000),
+      .z = reading<hal::nanoteslas>(-42'150),
     };
 
     // Exercise
     auto result = test.read();
 
     // Verify
-    expect((0.1f * T) == result.x);
-    expect((0.2f * T) == result.y);
-    expect((0.3f * T) == result.z);
+    expect(reading<hal::nanoteslas>(25'000) == result.x);
+    expect(reading<hal::nanoteslas>(-5'000) == result.y);
+    expect(reading<hal::nanoteslas>(-42'150) == result.z);
+    expect(that % -42 ==
+           hal::to_microteslas(result.z).numerical_value_in(si::micro<T>));
   };
 }
 
@@ -316,9 +419,9 @@ class test_gyroscope : public hal::gyroscope
 {
 public:
   hal::gyroscope::read_t returned_value{
-    .x = 0.0f * (rev / s),
-    .y = 0.0f * (rev / s),
-    .z = 0.0f * (rev / s),
+    .x = reading<hal::microdegrees_per_second>(0),
+    .y = reading<hal::microdegrees_per_second>(0),
+    .z = reading<hal::microdegrees_per_second>(0),
   };
 
 private:
@@ -336,18 +439,18 @@ void gyroscope_test() noexcept
     // Setup
     test_gyroscope test;
     test.returned_value = {
-      .x = 10.0f * (rev / s),
-      .y = 20.0f * (rev / s),
-      .z = 30.0f * (rev / s),
+      .x = reading<hal::microdegrees_per_second>(10'000'000),
+      .y = reading<hal::microdegrees_per_second>(-20'000'000),
+      .z = reading<hal::microdegrees_per_second>(2'000'000'000),
     };
 
     // Exercise
     auto result = test.read();
 
     // Verify
-    expect((10.0f * (rev / s)) == result.x);
-    expect((20.0f * (rev / s)) == result.y);
-    expect((30.0f * (rev / s)) == result.z);
+    expect(reading<hal::microdegrees_per_second>(10'000'000) == result.x);
+    expect(reading<hal::microdegrees_per_second>(-20'000'000) == result.y);
+    expect(reading<hal::microdegrees_per_second>(2'000'000'000) == result.z);
   };
 }
 

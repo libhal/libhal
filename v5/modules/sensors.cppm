@@ -20,6 +20,22 @@ namespace hal::inline v5 {
 /**
  * @brief current sensor hardware abstraction interface
  *
+ * Readings are whole microamperes in an i64: up to about ±9.2 × 10¹²
+ * amperes, in 1 µA steps. Products and running totals of readings don't
+ * overflow in practice. `hal::to_amperes()` and `hal::to_milliamperes()`
+ * convert a reading for display, as an integer or, with `<float>`, with its
+ * fraction.
+ *
+ * ```cpp
+ * auto const current = sensor.read();
+ * auto const power = current * voltage.read();  // pW, exact up to 9.2 MW
+ * auto const milliamps = hal::to_milliamperes(current);
+ * auto const amps = hal::to_amperes<float>(current);
+ * ```
+ *
+ * Dividing an i64 by a value known only at run time is slow on 32-bit
+ * microcontrollers, over 1,000 cycles on a Cortex-M3 for a large value.
+ * Divide by constants, multiply by an inverse, or narrow to i32 first.
  */
 export class current_sensor
 {
@@ -27,9 +43,9 @@ public:
   /**
    * @brief Reads the most up to date current from the sensor
    *
-   * @return amperes - measured current in amps
+   * @return microamperes - the current, rounded to the nearest microampere
    */
-  [[nodiscard]] amperes read()
+  [[nodiscard]] microamperes read()
   {
     return driver_read();
   }
@@ -38,12 +54,16 @@ protected:
   ~current_sensor() = default;
 
 private:
-  virtual amperes driver_read() = 0;
+  virtual microamperes driver_read() = 0;
 };
 
 /**
  * @brief A voltage sensor hardware abstraction interface
  *
+ * Readings are whole microvolts in an i64: up to about ±9.2 × 10¹² volts,
+ * in 1 µV steps. `hal::to_volts()` and `hal::to_millivolts()` convert a reading
+ * for display. See `hal::current_sensor` for why to avoid dividing readings by
+ * run-time values.
  */
 export class volt_sensor
 {
@@ -51,9 +71,9 @@ public:
   /**
    * @brief Reads the most up to date voltage measured from the sensor
    *
-   * @return volts - measured voltage in volts
+   * @return microvolts - the voltage, rounded to the nearest microvolt
    */
-  [[nodiscard]] volts read()
+  [[nodiscard]] microvolts read()
   {
     return driver_read();
   }
@@ -62,67 +82,65 @@ protected:
   ~volt_sensor() = default;
 
 private:
-  virtual volts driver_read() = 0;
+  virtual microvolts driver_read() = 0;
 };
 
 /**
  * @brief Linear distance hardware abstraction interface
  *
- * Examples of distance encoder are:
+ * A distance sensor reports either the distance to an object or how far
+ * something has moved along a line. Examples of distance sensors are:
  *
  *    - Linear Potentiometers
- *    - LIDAR or TOF (time of flight) sensor
- *    - Ultrasonic range finder
+ *    - LIDAR or TOF (time of flight) sensors
+ *    - Ultrasonic range finders
  *    - Infrared Distance Sensors
  *    - Linear Quadrature Encoders
  *    - Linear Incremental Encoders
  *    - Linear Absolute Encoders
  *    - Linear Magnetic Encoders
  *
- * Distance sensors can be relative or absolute. Relative position means that
- * the sensor can only see changes in rotation from where measurement started.
- * In other words, at application start, relative encoders will start at 0.
- * Absolute encoders know their position at all times. At application start, the
- * absolute encoder will be able to determine its exact orientation relative to
- * a frame of reference when read.
+ * Distance sensors can be relative or absolute. A relative sensor only sees
+ * movement since measurement started, so it reads 0 at application start. An
+ * absolute sensor knows its position, or the distance to its target, as soon
+ * as it is read.
  *
- * Examples of relative rotation sensors are:
+ * Examples of relative distance sensors are:
  *
- *    - Quadrature Encoders
- *    - Incremental Encoders
+ *    - Linear Quadrature Encoders
+ *    - Linear Incremental Encoders
  *
- * Examples of absolute rotation sensors are:
+ * Examples of absolute distance sensors are:
  *
- *    - Potentiometers
- *    - Absolute Encoders
- *    - Rotary Magnetic Encoders
- *    - IMUs
+ *    - Linear Potentiometers
+ *    - Linear Absolute Encoders
+ *    - LIDAR, TOF, ultrasonic and infrared range finders
  *
- * Distance sensors can also be finite or infinite. Finite meaning that the
- * angle that can be reported is a fixed amount for the device. Infinite means
- * that the encoder can continue rotating and adding more to its angle reading
- * forever. Infinite rotation sensors tend to not have a physical stop that
- * limits how much they can be rotated.
+ * Distance sensors can also be finite or infinite. A finite sensor reports
+ * within a fixed range, such as a potentiometer's travel or a range finder's
+ * maximum distance. An infinite sensor keeps adding to its reading for as long
+ * as the thing it measures moves, such as an encoder on a conveyor belt. Its
+ * reading is signed and never wraps: micrometers in an i64 reach about 9.2
+ * billion kilometers, so a lifetime of travel fits.
  *
- * Examples of finite rotation sensors are:
+ * Examples of finite distance sensors are:
  *
- *    - Potentiometers
- *    - Absolute Encoders
- *    - IMUs
+ *    - Linear Potentiometers
+ *    - Linear Absolute Encoders
+ *    - LIDAR, TOF, ultrasonic and infrared range finders
  *
- * Examples of infinite rotation sensors are:
+ * Examples of infinite distance sensors are:
  *
- *    - Rotary Magnetic Encoders
- *    - Quadrature Encoders
- *    - Incremental Encoders
+ *    - Linear Quadrature Encoders
+ *    - Linear Incremental Encoders
+ *    - Linear Magnetic Encoders
  *
- * This interface does not provide a means to determine these attributes of a
- * rotation sensor as this is an application architecture decision. Drivers that
- * implement this interface should document what kind of distance sensor it is
- * such that a developer can determine its applicability to their application.
- * The context of which sensor ought to be used for an application is solely
- * known at architecture definition time and software should not be expected to
- * at runtime, if the right type of rotation sensor was passed into the object.
+ * This interface does not report these attributes, because choosing a sensor
+ * is an application architecture decision. Drivers that implement this
+ * interface should document what kind of distance sensor they are, so a
+ * developer can judge whether one fits their application. Software should not
+ * be expected to check at run time whether it was given the right kind of
+ * sensor.
  */
 export class distance_sensor
 {
@@ -130,9 +148,13 @@ public:
   /**
    * @brief Read the current distance measured by the device
    *
-   * @return meters - measured distance in meters
+   * Readings are whole micrometers in an i64: up to about ±9.2 × 10¹²
+   * meters, in 1 µm steps. `hal::to_meters()` and `hal::to_millimeters()`
+   * convert a reading for display.
+   *
+   * @return micrometers - the distance, rounded to the nearest micrometer
    */
-  [[nodiscard]] meters read()
+  [[nodiscard]] micrometers read()
   {
     return driver_read();
   }
@@ -141,12 +163,16 @@ protected:
   ~distance_sensor() = default;
 
 private:
-  virtual meters driver_read() = 0;
+  virtual micrometers driver_read() = 0;
 };
 
 /**
  * @brief angular velocity sensor hardware abstraction interface
  *
+ * Readings are whole microdegrees per second in an i64. Gyroscope and motor
+ * datasheets use degrees per second. The range is far past any motor or
+ * gyroscope. `hal::to_degrees_per_second()` and `hal::to_rpm()` convert a
+ * reading for display.
  */
 export class angular_velocity_sensor
 {
@@ -154,10 +180,10 @@ public:
   /**
    * @brief Reads the most up to date angular velocity from the sensor
    *
-   * @return angular_velocity - angular velocity measured in revolutions per
-   * second
+   * @return microdegrees_per_second - the angular velocity, rounded to the
+   * nearest microdegree per second
    */
-  [[nodiscard]] angular_velocity read()
+  [[nodiscard]] microdegrees_per_second read()
   {
     return driver_read();
   }
@@ -166,7 +192,7 @@ protected:
   ~angular_velocity_sensor() = default;
 
 private:
-  virtual angular_velocity driver_read() = 0;
+  virtual microdegrees_per_second driver_read() = 0;
 };
 
 /**
@@ -314,6 +340,11 @@ export [[nodiscard]] constexpr revolutions to_revolutions(
 
 /**
  * @brief Acceleration sensing hardware abstraction interface.
+ *
+ * Each axis is a whole number of millionths of standard gravity (µg) in an
+ * i64. Accelerometer datasheets use g and mg. `hal::to_gravity()`,
+ * `hal::to_milli_gravity()` and `hal::to_meters_per_second_squared()` convert
+ * an axis for display.
  */
 export class accelerometer
 {
@@ -329,19 +360,19 @@ public:
      * frame.
      *
      */
-    acceleration x;
+    micro_gravity x;
     /**
      * @brief Acceleration in the Y axis, relative to the device's reference
      * frame.
      *
      */
-    acceleration y;
+    micro_gravity y;
     /**
      * @brief Acceleration in the Z axis, relative to the device's reference
      * frame.
      *
      */
-    acceleration z;
+    micro_gravity z;
   };
 
   /**
@@ -369,6 +400,9 @@ private:
  * is mounted on, tends to move, or change its own orientation, then it is
  * helpful to use an accelerometer or tilt sensor in order to determine
  * appropriate heading for compass calculations.
+ *
+ * Each axis is a whole number of nanoteslas in an i64. One gauss is 100,000
+ * nT. `hal::to_microteslas()` converts an axis for display.
  */
 export class magnetometer
 {
@@ -384,28 +418,28 @@ public:
      * reference frame.
      *
      */
-    teslas x;
+    nanoteslas x;
 
     /**
      * @brief Magnetic field strength in the Y axis, relative to the device's
      * reference frame.
      *
      */
-    teslas y;
+    nanoteslas y;
 
     /**
      * @brief Magnetic field strength in the Z axis, relative to the device's
      * reference frame.
      *
      */
-    teslas z;
+    nanoteslas z;
   };
 
   /**
    * @brief Read the latest magnetic field strength sensed by the device
    *
    * @return read_t - measured magnetic field strength on each axis, in
-   * teslas
+   * nanoteslas
    */
   [[nodiscard]] read_t read()
   {
@@ -421,6 +455,10 @@ private:
 
 /**
  * @brief Angular velocity sensing hardware abstraction interface.
+ *
+ * Each axis is a whole number of microdegrees per second in an i64. Gyroscope
+ * datasheets use degrees per second. `hal::to_degrees_per_second()` and
+ * `hal::to_rpm()` convert an axis for display.
  */
 export class gyroscope
 {
@@ -435,26 +473,26 @@ public:
      * @brief Angular velocity in the X axis, relative to the device's reference
      * frame
      */
-    angular_velocity x;
+    microdegrees_per_second x;
     /**
      * @brief Angular velocity in the Y axis, relative to the device's reference
      * frame.
      *
      */
-    angular_velocity y;
+    microdegrees_per_second y;
     /**
      * @brief Angular velocity in the Z axis, relative to the device's reference
      * frame.
      *
      */
-    angular_velocity z;
+    microdegrees_per_second z;
   };
 
   /**
    * @brief Read the latest angular velocity sensed by the device
    *
-   * @return read_t - measured angular velocity on each axis, in revolutions
-   * per second
+   * @return read_t - measured angular velocity on each axis, in
+   * microdegrees per second
    */
   [[nodiscard]] read_t read()
   {
