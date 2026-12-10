@@ -507,8 +507,14 @@ private:
 };
 
 /**
- * @brief Interface for acquiring temperature samples from a device.
+ * @brief A temperature sensor hardware abstraction interface
  *
+ * Readings are whole microkelvin in an i64, counted from absolute zero, in
+ * 1 µK steps. 0 °C is exactly 273,150,000 µK, so a driver converts from
+ * Celsius with one integer add. `hal::to_kelvin()`, `hal::to_millikelvin()`
+ * and `hal::to_celsius()` convert a reading for display. See
+ * `hal::current_sensor` for why to avoid dividing readings by run-time
+ * values.
  */
 export class temperature_sensor
 {
@@ -516,9 +522,9 @@ public:
   /**
    * @brief Read the current temperature measured by the device
    *
-   * @return kelvin - measured temperature
+   * @return microkelvin - the temperature, rounded to the nearest microkelvin
    */
-  [[nodiscard]] kelvin read()
+  [[nodiscard]] microkelvin read()
   {
     return driver_read();
   }
@@ -527,6 +533,6 @@ protected:
   ~temperature_sensor() = default;
 
 private:
-  virtual kelvin driver_read() = 0;
+  virtual microkelvin driver_read() = 0;
 };
 }  // namespace hal::inline v5

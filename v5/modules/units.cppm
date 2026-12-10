@@ -156,6 +156,10 @@ export using microdegrees = quantity<si::micro<angular::degree>, i64>;
 /// Torque in whole micronewton meters
 export using micronewton_meters =
   quantity<si::micro<si::newton> * si::metre, i64>;
+/// Temperature in whole microkelvin, counted from absolute zero: 0 °C is
+/// 273,150,000 µK. Kelvin is an offset unit in mp-units, so construct one
+/// with `mp_units::delta<si::micro<si::kelvin>>(value)`, not `value * unit`.
+export using microkelvin = quantity<si::micro<si::kelvin>, i64>;
 
 /// The number types a sensor reading converts to: integers round to the
 /// nearest step, floating point keeps the fraction
@@ -449,6 +453,67 @@ to_millinewton_meters(micronewton_meters p_torque)
   return detail::rescale<Rep>(
            p_torque.numerical_value_in(p_torque.unit), 1, 1'000) *
          (si::milli<si::newton> * si::metre);
+}
+
+/**
+ * @brief A temperature in kelvin
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole kelvin; `float`
+ * keeps the fraction
+ * @param p_temperature - a reading
+ * @return the temperature in kelvin
+ */
+export template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<si::kelvin, Rep> to_kelvin(
+  microkelvin p_temperature)
+{
+  return delta<si::kelvin>(detail::rescale<Rep>(
+    p_temperature.numerical_value_in(p_temperature.unit), 1, 1'000'000));
+}
+
+/**
+ * @brief A temperature in millikelvin
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole millikelvin; `float`
+ * keeps the fraction
+ * @param p_temperature - a reading
+ * @return the temperature in millikelvin
+ */
+export template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<si::milli<si::kelvin>, Rep> to_millikelvin(
+  microkelvin p_temperature)
+{
+  return delta<si::milli<si::kelvin>>(detail::rescale<Rep>(
+    p_temperature.numerical_value_in(p_temperature.unit), 1, 1'000));
+}
+
+/**
+ * @brief A temperature in degrees Celsius
+ *
+ * Returns a point on the Celsius scale, not a difference, so converting it
+ * back to kelvin adds the 273.15 K offset:
+ *
+ * ```cpp
+ * auto const celsius = hal::to_celsius(sensor.read());
+ * auto const value = celsius.quantity_from(si::ice_point)
+ *                      .numerical_value_in(si::degree_Celsius);
+ * ```
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole degrees; `float`
+ * keeps the fraction
+ * @param p_temperature - a reading
+ * @return the temperature in degrees Celsius
+ */
+export template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity_point<si::degree_Celsius, si::ice_point, Rep>
+to_celsius(microkelvin p_temperature)
+{
+  constexpr i64 microkelvin_at_zero_celsius = 273'150'000;
+  return point<si::degree_Celsius>(
+    detail::rescale<Rep>(p_temperature.numerical_value_in(p_temperature.unit) -
+                           microkelvin_at_zero_celsius,
+                         1,
+                         1'000'000));
 }
 
 /**

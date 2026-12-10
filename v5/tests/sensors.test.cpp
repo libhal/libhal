@@ -30,6 +30,13 @@ constexpr Q reading(hal::i64 p_value)
   return p_value * Q::reference;
 }
 
+/// A temperature reading. Kelvin is an offset unit, so it's built with delta
+/// rather than `value * unit`.
+constexpr hal::microkelvin temperature(hal::i64 p_value)
+{
+  return delta<si::micro<si::kelvin>>(p_value);
+}
+
 // =============================================================================
 // current_sensor
 // =============================================================================
@@ -461,10 +468,10 @@ void gyroscope_test() noexcept
 class test_temperature_sensor : public hal::temperature_sensor
 {
 public:
-  hal::kelvin returned_value = delta<K>(298.15f);
+  hal::microkelvin returned_value = temperature(298'150'000);
 
 private:
-  hal::kelvin driver_read() override
+  hal::microkelvin driver_read() override
   {
     return returned_value;
   }
@@ -477,13 +484,53 @@ void temperature_sensor_test() noexcept
   "temperature_sensor::read() returns value from driver"_test = [&]() {
     // Setup
     test_temperature_sensor test;
-    test.returned_value = delta<K>(373.15f);
+    test.returned_value = temperature(373'150'000);
 
     // Exercise
     auto result = test.read();
 
     // Verify
-    expect(delta<K>(373.15f) == result);
+    expect(temperature(373'150'000) == result);
+  };
+
+  "to_kelvin() and to_millikelvin() convert a reading"_test = [&]() {
+    // Setup
+    // 25.0625 °C, one TMP102 step past 25 °C
+    auto const warm = temperature(298'212'500);
+
+    // Exercise + Verify
+    expect(that % 298 == hal::to_kelvin(warm).numerical_value_in(K));
+    expect(that % std::abs(hal::to_kelvin<float>(warm).numerical_value_in(K) -
+                           298.2125f) <
+           0.0001f);
+    expect(that % 298'213 == hal::to_millikelvin(warm).numerical_value_in(mK));
+  };
+
+  "to_celsius() converts a reading to the Celsius scale"_test = [&]() {
+    // Setup
+    auto const freezing = temperature(273'150'000);
+    auto const warm = temperature(298'212'500);
+    auto const cold = temperature(233'150'000);
+
+    // Exercise
+    auto const in_celsius = [](hal::microkelvin p_temperature) {
+      return hal::to_celsius(p_temperature)
+        .quantity_from(si::ice_point)
+        .numerical_value_in(si::degree_Celsius);
+    };
+
+    // Verify
+    expect(that % 0 == in_celsius(freezing));
+    expect(that % 25 == in_celsius(warm));
+    expect(that % -40 == in_celsius(cold));
+    expect(that % 25.0625f == hal::to_celsius<float>(warm)
+                                .quantity_from(si::ice_point)
+                                .numerical_value_in(si::degree_Celsius));
+    // The point converts back to kelvin with the offset, not as a difference:
+    // 25 °C is 298.15 K, which is 298,150 mK from absolute zero.
+    expect(that % 298'150 == hal::to_celsius(warm)
+                               .quantity_from(si::absolute_zero)
+                               .numerical_value_in(mK));
   };
 }
 
