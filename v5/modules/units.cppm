@@ -128,7 +128,7 @@ inline constexpr struct standard_gravity final
   : named_unit<"g",
                mag_ratio<980'665, 100'000> * si::metre / square(si::second)>
 {
-} standard_gravity;
+} standard_gravity;  ///< The standard gravity unit, for `si::micro<>`
 
 // Sensor readings: whole numbers of a small unit in an i64. Each holds about
 // ±9.2 × 10¹² of the base unit in steps of one micro unit (one nano unit for
