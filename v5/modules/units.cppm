@@ -677,10 +677,11 @@ private:
  * ```
  *
  * -100% and 100% are the same size, so -100% is `-full`. An already-scaled
- * value of `-full - 1`, the most negative `T`, is beyond -100%; drivers treat
- * it as -100%. Everything else matches `hal::upercent`: clamping, NaN as 0%,
- * rounding to the nearest step, no implicit conversion from an integer, and a
- * layout of exactly one `T` in the processor's own byte order.
+ * value of `-full - 1`, the most negative `T`, is clamped to `-full`, so
+ * `value()` is always from `-full` to `full`. Everything else matches
+ * `hal::upercent`: clamping, NaN as 0%, rounding to the nearest step, no
+ * implicit conversion from an integer, and a layout of exactly one `T` in the
+ * processor's own byte order.
  *
  * @tparam T - the signed integer that holds it
  */
@@ -697,10 +698,11 @@ public:
   /**
    * @brief A percentage that is already scaled: `-full` to `full`
    *
-   * @param p_value - `-full` for -100%, 0 for 0% and `full` for 100%
+   * @param p_value - `-full` for -100%, 0 for 0% and `full` for 100%. The
+   * most negative `T`, `-full - 1`, becomes `-full`.
    */
   constexpr explicit spercent(T p_value) noexcept
-    : m_value(p_value)
+    : m_value(std::max(p_value, static_cast<T>(-full)))
   {
   }
 

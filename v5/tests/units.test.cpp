@@ -59,7 +59,11 @@ static_assert(hal::spercent16(0.5f).value() == 16'384);
 static_assert(hal::spercent16(-0.5f).value() == -16'384);
 static_assert(hal::spercent16(-3.0f).value() == -32'767);
 static_assert(hal::spercent16(3.0f).value() == 32'767);
-static_assert(hal::spercent16(hal::i16{ -32'768 }).value() == -32'768);
+static_assert(hal::spercent16(hal::i16{ -32'768 }).value() == -32'767);
+static_assert(hal::spercent16(hal::i16{ -32'767 }).value() == -32'767);
+static_assert(hal::spercent8(hal::i8{ -128 }).value() == -127);
+static_assert(hal::spercent32(std::numeric_limits<hal::i32>::min()).value() ==
+              -2'147'483'647);
 static_assert(hal::spercent16(hal::scale{ 0, 4'095 }).value() == -32'767);
 static_assert(hal::spercent16(hal::scale{ 4'095, 4'095 }).value() == 32'767);
 static_assert(hal::spercent16(hal::scale{ 50, 100 }).value() == 0);
