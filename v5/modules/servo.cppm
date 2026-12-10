@@ -14,7 +14,7 @@ export module hal:servo;
 
 import :units;
 
-export namespace hal::inline v5 {
+namespace hal::inline v5 {
 /**
  * @brief Interface for the most basic of servos, devices that can be instructed
  * to move to a specific location and hold their position.
@@ -22,8 +22,21 @@ export namespace hal::inline v5 {
  * This interface represents simple positional servos without feedback
  * capabilities. Basic servos are typically controlled via PWM signals with
  * position determined by pulse width.
+ *
+ * Positions are whole microdegrees in an i64 (`hal::microdegrees`), velocities
+ * whole microdegrees per second (`hal::microdegrees_per_second`) and torques
+ * whole micronewton meters (`hal::micronewton_meters`). Whole numbers of a
+ * larger unit convert exactly, without a cast:
+ *
+ * ```cpp
+ * servo.position(90 * deg);                         // 90,000,000 µ°
+ * velocity_servo.configure({ .velocity = 120 * rev / min });
+ * ```
+ *
+ * `hal::to_degrees()`, `hal::to_rpm()` and `hal::to_newton_meters()` convert
+ * them back for display.
  */
-class basic_servo
+export class basic_servo
 {
 public:
   /**
@@ -32,8 +45,8 @@ public:
    */
   struct position_range_t
   {
-    revolutions min;  ///< Minimum position in revolutions
-    revolutions max;  ///< Maximum position in revolutions
+    microdegrees min;  ///< Minimum position
+    microdegrees max;  ///< Maximum position
   };
 
   /**
@@ -61,9 +74,9 @@ public:
    * Moves the servo to the specified position and holds it there.
    * Position must be within the range returned by position_range().
    *
-   * @param p_target_position - The position in revolutions to move to
+   * @param p_target_position - The position to move to
    */
-  void position(revolutions p_target_position)
+  void position(microdegrees p_target_position)
   {
     driver_position(p_target_position);
   }
@@ -72,7 +85,6 @@ public:
    * @brief Get the valid position range for this servo
    *
    * @return position_range_t - The minimum and maximum position
-   * in revolutions
    */
   [[nodiscard]] position_range_t position_range()
   {
@@ -84,7 +96,7 @@ protected:
 
 private:
   virtual void driver_enable(bool p_state) = 0;
-  virtual void driver_position(revolutions p_target_position) = 0;
+  virtual void driver_position(microdegrees p_target_position) = 0;
   virtual position_range_t driver_position_range() = 0;
 };
 
@@ -94,7 +106,7 @@ private:
  * This interface extends basic_servo to add methods for reading the current
  * position and determining if the servo is in motion.
  */
-class feedback_servo : public basic_servo
+export class feedback_servo : public basic_servo
 {
 public:
   /// Command a target position. Without this declaration, the `position()`
@@ -104,9 +116,9 @@ public:
   /**
    * @brief Get the current position of the servo
    *
-   * @return revolutions - The current position in revolutions
+   * @return microdegrees - The current position
    */
-  [[nodiscard]] revolutions position()
+  [[nodiscard]] microdegrees position()
   {
     return driver_position();
   }
@@ -125,8 +137,8 @@ public:
 private:
   /// Declared again so the getter below doesn't hide it. It is the same
   /// virtual function as `basic_servo`'s.
-  void driver_position(revolutions p_target_position) override = 0;
-  virtual revolutions driver_position() = 0;
+  void driver_position(microdegrees p_target_position) override = 0;
+  virtual microdegrees driver_position() = 0;
   virtual bool driver_is_moving() = 0;
 };
 
@@ -137,7 +149,7 @@ private:
  * targets. If hardware supports torque control, implementations should accept a
  * max_torque parameter in their constructor to bound the applied torque.
  */
-class velocity_servo : public feedback_servo
+export class velocity_servo : public feedback_servo
 {
 public:
   /**
@@ -145,7 +157,7 @@ public:
    */
   struct settings
   {
-    rpm velocity;  ///< Target velocity in RPM
+    microdegrees_per_second velocity;  ///< Target velocity
   };
 
   /**
@@ -153,7 +165,7 @@ public:
    */
   struct status_t
   {
-    rpm velocity;  ///< Current velocity in RPM
+    microdegrees_per_second velocity;  ///< Current velocity
   };
 
   /**
@@ -161,7 +173,7 @@ public:
    */
   struct range_t
   {
-    rpm max;  ///< Maximum velocity in RPM
+    microdegrees_per_second max;  ///< Maximum velocity
   };
 
   /**
@@ -193,7 +205,7 @@ public:
   /**
    * @brief Get the valid velocity range for this servo
    *
-   * @return range_t - The minimum and maximum velocities in RPM
+   * @return range_t - The minimum and maximum velocities
    */
   [[nodiscard]] range_t velocity_range()
   {
@@ -213,7 +225,7 @@ private:
  * Implementations should accept a constant speed value during construction
  * if the hardware supports velocity control.
  */
-class torque_servo : public feedback_servo
+export class torque_servo : public feedback_servo
 {
 public:
   /**
@@ -221,7 +233,7 @@ public:
    */
   struct settings
   {
-    newton_meter torque;  ///< Target torque in newton meters
+    micronewton_meters torque;  ///< Target torque
   };
 
   /**
@@ -229,7 +241,7 @@ public:
    */
   struct status_t
   {
-    newton_meter torque;  ///< Current torque in newton meters
+    micronewton_meters torque;  ///< Current torque
   };
 
   /**
@@ -237,7 +249,7 @@ public:
    */
   struct range_t
   {
-    newton_meter max;  ///< Maximum torque in newton meters
+    micronewton_meters max;  ///< Maximum torque
   };
 
   /**
@@ -269,8 +281,7 @@ public:
   /**
    * @brief Get the valid torque range for this servo
    *
-   * @return range_t - The minimum and maximum torque values in
-   * newton meters
+   * @return range_t - The minimum and maximum torque values
    */
   [[nodiscard]] range_t torque_range()
   {
@@ -289,7 +300,7 @@ private:
  * Allows for simultaneous control of both velocity and torque parameters
  * for advanced servo applications.
  */
-class veltor_servo : public feedback_servo
+export class veltor_servo : public feedback_servo
 {
 public:
   /**
@@ -297,8 +308,8 @@ public:
    */
   struct range_t
   {
-    velocity_servo::range_t velocity;  ///< Velocity range in RPM
-    torque_servo::range_t torque;      ///< Torque range in newton meters
+    velocity_servo::range_t velocity;  ///< Velocity range
+    torque_servo::range_t torque;      ///< Torque range
   };
 
   /**
@@ -306,8 +317,8 @@ public:
    */
   struct settings
   {
-    newton_meter torque;  ///< Target torque in newton meters
-    rpm velocity;         ///< Target velocity in RPM
+    micronewton_meters torque;         ///< Target torque
+    microdegrees_per_second velocity;  ///< Target velocity
   };
 
   /**
@@ -315,8 +326,8 @@ public:
    */
   struct status_t
   {
-    newton_meter torque;  ///< Current torque in newton meters
-    rpm velocity;         ///< Current velocity in RPM
+    micronewton_meters torque;         ///< Current torque
+    microdegrees_per_second velocity;  ///< Current velocity
   };
 
   /**
@@ -341,9 +352,9 @@ public:
    *
    * Directly sets just the velocity parameter while maintaining other settings.
    *
-   * @param p_target_velocity - Target velocity in RPM
+   * @param p_target_velocity - Target velocity
    */
-  void velocity(rpm p_target_velocity)
+  void velocity(microdegrees_per_second p_target_velocity)
   {
     driver_velocity(p_target_velocity);
   }
@@ -372,7 +383,7 @@ public:
 
 private:
   virtual void driver_configure(settings const& p_settings) = 0;
-  virtual void driver_velocity(rpm p_target_velocity) = 0;
+  virtual void driver_velocity(microdegrees_per_second p_target_velocity) = 0;
   virtual status_t driver_status() = 0;
   virtual range_t driver_range() = 0;
 };

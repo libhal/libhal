@@ -131,11 +131,12 @@ export inline constexpr struct standard_gravity final
 {
 } standard_gravity;  ///< The standard gravity unit, for `si::micro<>`
 
-// Sensor readings: whole numbers of a small unit in an i64. Each holds about
-// ±9.2 × 10¹² of the base unit in steps of one micro unit (one nano unit for
-// the magnetometer), so a reading, the product of two readings and a long
-// running total don't overflow. Divide them only by constants: dividing an
-// i64 by a value known only at run time is slow on 32-bit microcontrollers.
+// Sensor readings and servo commands: whole numbers of a small unit in an
+// i64. Each holds about ±9.2 × 10¹² of the base unit in steps of one micro
+// unit (one nano unit for the magnetometer), so a reading, the product of two
+// readings and a long running total don't overflow. Divide them only by
+// constants: dividing an i64 by a value known only at run time is slow on
+// 32-bit microcontrollers.
 
 /// Current in whole microamperes
 export using microamperes = quantity<si::micro<si::ampere>, i64>;
@@ -150,6 +151,11 @@ export using microdegrees_per_second =
 export using micro_gravity = quantity<si::micro<standard_gravity>, i64>;
 /// Magnetic flux density in whole nanoteslas
 export using nanoteslas = quantity<si::nano<si::tesla>, i64>;
+/// Angle in whole microdegrees: ±25,620 turns in 1 µ° steps
+export using microdegrees = quantity<si::micro<angular::degree>, i64>;
+/// Torque in whole micronewton meters
+export using micronewton_meters =
+  quantity<si::micro<si::newton> * si::metre, i64>;
 
 /// The number types a sensor reading converts to: integers round to the
 /// nearest step, floating point keeps the fraction
@@ -392,6 +398,57 @@ export template<sensor_conversion_rep Rep = i64>
   return detail::rescale<Rep>(
            p_field.numerical_value_in(p_field.unit), 1, 1'000) *
          si::micro<si::tesla>;
+}
+
+/**
+ * @brief An angle in degrees
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole degrees; `float`
+ * keeps the fraction
+ * @param p_angle - an angle
+ * @return the angle in degrees
+ */
+export template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<angular::degree, Rep> to_degrees(
+  microdegrees p_angle)
+{
+  return detail::rescale<Rep>(
+           p_angle.numerical_value_in(p_angle.unit), 1, 1'000'000) *
+         angular::degree;
+}
+
+/**
+ * @brief A torque in newton meters
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole newton meters;
+ * `float` keeps the fraction
+ * @param p_torque - a torque
+ * @return the torque in newton meters
+ */
+export template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<si::newton * si::metre, Rep> to_newton_meters(
+  micronewton_meters p_torque)
+{
+  return detail::rescale<Rep>(
+           p_torque.numerical_value_in(p_torque.unit), 1, 1'000'000) *
+         (si::newton * si::metre);
+}
+
+/**
+ * @brief A torque in millinewton meters
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole millinewton meters;
+ * `float` keeps the fraction
+ * @param p_torque - a torque
+ * @return the torque in millinewton meters
+ */
+export template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<si::milli<si::newton> * si::metre, Rep>
+to_millinewton_meters(micronewton_meters p_torque)
+{
+  return detail::rescale<Rep>(
+           p_torque.numerical_value_in(p_torque.unit), 1, 1'000) *
+         (si::milli<si::newton> * si::metre);
 }
 
 /**
