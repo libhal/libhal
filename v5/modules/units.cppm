@@ -156,10 +156,11 @@ export using microdegrees = quantity<si::micro<angular::degree>, i64>;
 /// Torque in whole micronewton meters
 export using micronewton_meters =
   quantity<si::micro<si::newton> * si::metre, i64>;
-/// Temperature in whole microkelvin, counted from absolute zero: 0 °C is
-/// 273,150,000 µK. Kelvin is an offset unit in mp-units, so construct one
-/// with `mp_units::delta<si::micro<si::kelvin>>(value)`, not `value * unit`.
-export using microkelvin = quantity<si::micro<si::kelvin>, i64>;
+/// Temperature in whole nanokelvin, counted from absolute zero: 0 °C is
+/// 273,150,000,000 nK, and the largest value is about 9.2 billion K. Kelvin
+/// is an offset unit in mp-units, so construct one with
+/// `mp_units::delta<si::nano<si::kelvin>>(value)`, not `value * unit`.
+export using nanokelvin = quantity<si::nano<si::kelvin>, i64>;
 
 /// The number types a sensor reading converts to: integers round to the
 /// nearest step, floating point keeps the fraction
@@ -465,10 +466,10 @@ to_millinewton_meters(micronewton_meters p_torque)
  */
 export template<sensor_conversion_rep Rep = i64>
 [[nodiscard]] constexpr quantity<si::kelvin, Rep> to_kelvin(
-  microkelvin p_temperature)
+  nanokelvin p_temperature)
 {
   return delta<si::kelvin>(detail::rescale<Rep>(
-    p_temperature.numerical_value_in(p_temperature.unit), 1, 1'000'000));
+    p_temperature.numerical_value_in(p_temperature.unit), 1, 1'000'000'000));
 }
 
 /**
@@ -481,10 +482,10 @@ export template<sensor_conversion_rep Rep = i64>
  */
 export template<sensor_conversion_rep Rep = i64>
 [[nodiscard]] constexpr quantity<si::milli<si::kelvin>, Rep> to_millikelvin(
-  microkelvin p_temperature)
+  nanokelvin p_temperature)
 {
   return delta<si::milli<si::kelvin>>(detail::rescale<Rep>(
-    p_temperature.numerical_value_in(p_temperature.unit), 1, 1'000));
+    p_temperature.numerical_value_in(p_temperature.unit), 1, 1'000'000));
 }
 
 /**
@@ -506,14 +507,14 @@ export template<sensor_conversion_rep Rep = i64>
  */
 export template<sensor_conversion_rep Rep = i64>
 [[nodiscard]] constexpr quantity_point<si::degree_Celsius, si::ice_point, Rep>
-to_celsius(microkelvin p_temperature)
+to_celsius(nanokelvin p_temperature)
 {
-  constexpr i64 microkelvin_at_zero_celsius = 273'150'000;
+  constexpr i64 nanokelvin_at_zero_celsius = 273'150'000'000;
   return point<si::degree_Celsius>(
     detail::rescale<Rep>(p_temperature.numerical_value_in(p_temperature.unit) -
-                           microkelvin_at_zero_celsius,
+                           nanokelvin_at_zero_celsius,
                          1,
-                         1'000'000));
+                         1'000'000'000));
 }
 
 /**
