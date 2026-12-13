@@ -70,6 +70,7 @@ libhal_add_tests(libhal
         serial
         pwm
         servo
+        motor
         units
         containers
         sensors
