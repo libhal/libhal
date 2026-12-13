@@ -136,9 +136,13 @@ public:
    * The sign sets the direction. Which way a positive velocity turns depends
    * on how the motor is mounted, so the interface doesn't define it.
    *
+   * A velocity beyond `velocity_range().max`, in either direction, saturates
+   * at it. When motors must keep a ratio, such as the two sides of a
+   * differential drive, scale all of their velocities to fit the range before
+   * calling this. If only one motor saturates, the ratio changes, and the
+   * robot turns differently than asked.
+   *
    * @param p_velocity - Target velocity
-   * @throws hal::operation_not_supported - if the magnitude of the velocity is
-   * greater than `velocity_range().max`.
    */
   void velocity(microdegrees_per_second p_velocity)
   {
@@ -158,8 +162,8 @@ public:
   /**
    * @brief Get the velocity limits of the motor
    *
-   * @return range_t - the largest velocity, in either direction, that
-   * `velocity()` accepts
+   * @return range_t - the largest velocity, in either direction. Larger
+   * commands saturate at it.
    */
   [[nodiscard]] range_t velocity_range()
   {

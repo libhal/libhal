@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <algorithm>
+
 #include <boost/ut.hpp>
 
 import hal;
@@ -21,7 +23,7 @@ using mp_units::si::unit_symbols::min;
 using mp_units::si::unit_symbols::s;
 
 namespace {
-/// Reports the velocity it was last sent, and throws above 600 rpm
+/// Reports the velocity it was last sent, saturated at 600 rpm
 class fake_velocity_motor final : public hal::velocity_motor
 {
 public:
@@ -37,10 +39,7 @@ private:
   void driver_velocity(hal::microdegrees_per_second p_velocity) override
   {
     auto const max = driver_velocity_range().max;
-    if (p_velocity > max or p_velocity < -max) {
-      throw hal::operation_not_supported(this);
-    }
-    commanded_velocity = p_velocity;
+    commanded_velocity = std::clamp(p_velocity, -max, max);
   }
 
   status_t driver_status() override
@@ -92,18 +91,23 @@ void velocity_motor_test()
            microdegrees_per_second(motor.status().velocity));
   };
 
-  "velocity() above velocity_range() throws"_test = []() {
+  "velocity() beyond velocity_range() saturates at it"_test = []() {
     // Setup
     fake_velocity_motor fake;
     hal::velocity_motor& motor = fake;
     auto const max = motor.velocity_range().max;
 
-    // Exercise + Verify
-    expect(throws<hal::operation_not_supported>(
-      [&motor, max]() { motor.velocity(max + (1 * deg / s)); }));
-    expect(throws<hal::operation_not_supported>(
-      [&motor, max]() { motor.velocity(-max - (1 * deg / s)); }));
-    expect(nothrow([&motor, max]() { motor.velocity(-max); }));
+    // Exercise
+    motor.velocity(max + (1 * deg / s));
+
+    // Verify
+    expect(max == motor.status().velocity);
+
+    // Exercise
+    motor.velocity(-max - (1 * deg / s));
+
+    // Verify
+    expect(-max == motor.status().velocity);
   };
 
   "enable() reaches the driver"_test = []() {
