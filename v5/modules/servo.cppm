@@ -173,18 +173,22 @@ public:
    */
   struct range_t
   {
-    microdegrees_per_second max;  ///< Maximum velocity
+    microdegrees_per_second max;  ///< Maximum velocity; larger ones saturate
   };
 
   /**
    * @brief Configure the velocity parameters for the servo
    *
-   * Sets the velocity that will be used for subsequent position commands.
+   * Sets the velocity that will be used for subsequent position commands. A
+   * velocity beyond `velocity_range().max`, in either direction, saturates at
+   * it.
+   *
+   * When servos must keep a ratio, such as the joints of an arm that should
+   * arrive together, scale all of their velocities to fit the range before
+   * calling this. If only one servo saturates, the ratio changes, and that
+   * servo arrives late.
    *
    * @param p_settings - Structure containing velocity parameters
-   * @throws hal::operation_not_supported - if the settings cannot be
-   * accommodated by the servo. This occurs if the magnitude of the value is
-   * greater than the value returned from range().
    */
   void configure(settings const& p_settings)
   {
