@@ -76,4 +76,103 @@ protected:
 private:
   virtual void driver_power(spercent16 p_power) = 0;
 };
+/**
+ * @brief Interface for motors with closed-loop velocity control
+ *
+ * The motor measures its own velocity and holds the commanded velocity as the
+ * load changes. Unlike `hal::velocity_servo`, it has no target position: it
+ * keeps turning until told otherwise.
+ *
+ * Velocities are whole microdegrees per second
+ * (`hal::microdegrees_per_second`). Whole numbers of a larger unit convert
+ * exactly, without a cast:
+ *
+ * ```cpp
+ * motor.velocity(120 * rev / min);    // 720,000,000 µ°/s
+ * motor.velocity(-90 * deg / s);      // 90 °/s the other way
+ * auto rpm = hal::to_rpm(motor.status().velocity);
+ * ```
+ */
+class velocity_motor
+{
+public:
+  /**
+   * @brief The motor's measured state
+   */
+  struct status_t
+  {
+    microdegrees_per_second velocity;  ///< Current velocity
+  };
+
+  /**
+   * @brief The velocity limits of the motor
+   */
+  struct range_t
+  {
+    microdegrees_per_second max;  ///< Maximum velocity in either direction
+  };
+
+  /**
+   * @brief Enable or disable the motor
+   *
+   * When disabled, the motor stops applying power and coasts. It may enter a
+   * low-power braking mode, but does not control its velocity.
+   *
+   * Calling this is not required to control the motor. A motor must be usable
+   * directly after construction, so calling `enable(true)` after construction
+   * does nothing. `enable(true)` is only needed to re-enable a motor after
+   * `enable(false)` was called.
+   *
+   * @param p_state - true to enable, false to disable
+   */
+  void enable(bool p_state)
+  {
+    driver_enable(p_state);
+  }
+
+  /**
+   * @brief Turn the motor at a velocity
+   *
+   * The sign sets the direction. Which way a positive velocity turns depends
+   * on how the motor is mounted, so the interface doesn't define it.
+   *
+   * @param p_velocity - Target velocity
+   * @throws hal::operation_not_supported - if the magnitude of the velocity is
+   * greater than `velocity_range().max`.
+   */
+  void velocity(microdegrees_per_second p_velocity)
+  {
+    driver_velocity(p_velocity);
+  }
+
+  /**
+   * @brief Get the motor's measured state
+   *
+   * @return status_t - the measured velocity
+   */
+  [[nodiscard]] status_t status()
+  {
+    return driver_status();
+  }
+
+  /**
+   * @brief Get the velocity limits of the motor
+   *
+   * @return range_t - the largest velocity, in either direction, that
+   * `velocity()` accepts
+   */
+  [[nodiscard]] range_t velocity_range()
+  {
+    return driver_velocity_range();
+  }
+
+protected:
+  ~velocity_motor() = default;
+
+private:
+  virtual void driver_enable(bool p_state) = 0;
+  virtual void driver_velocity(microdegrees_per_second p_velocity) = 0;
+  virtual status_t driver_status() = 0;
+  virtual range_t driver_velocity_range() = 0;
+};
 }  // namespace hal::inline v5
