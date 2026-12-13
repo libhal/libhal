@@ -74,10 +74,44 @@ void adc24_test() noexcept
   };
 };
 
+/// Keeps the level it was last written
+class test_dac16 final : public hal::dac16
+{
+public:
+  hal::upercent16 level{};
+
+private:
+  void driver_write(hal::upercent16 p_level) override
+  {
+    level = p_level;
+  }
+};
+
+void dac16_test() noexcept
+{
+  using namespace boost::ut;
+
+  "dac16::write() converts fractions and scales to a 16-bit level"_test = []() {
+    // Setup
+    test_dac16 test;
+    hal::dac16& dac = test;
+
+    // Exercise + Verify
+    dac.write(0.25f);
+    expect(that % 16'384 == test.level.value());
+    dac.write(hal::scale{ 445, 1000 });
+    expect(that % 29'163 == test.level.value());
+    dac.write(1.5f);
+    expect(that % 65'535 == test.level.value());
+    dac.write(hal::upercent16(0));
+    expect(that % 0 == test.level.value());
+  };
+}
 }  // namespace
 
 int main()
 {
   adc16_test();
   adc24_test();
+  dac16_test();
 }

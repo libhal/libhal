@@ -139,38 +139,33 @@ export class dac16
 {
 public:
   /**
-   * @brief Set the output voltage of the DAC.
+   * @brief Set the output voltage of the DAC
    *
-   * The input value `p_percentage` is a 16-bit unsigned number from 0 (0x0000)
-   * to 65535 (0xFFFF).
+   * The output is proportional to the level: 0% is Vss (negative reference)
+   * and 100% is Vcc (positive reference). With Vss at 0 V and Vcc at 5 V:
    *
-   * The floating point value is linearly proportional to the output voltage
-   * relative to the Vss and Vcc such that if Vss is 0V (gnd) and Vcc is 5V
-   * then:
+   * ```cpp
+   * dac.write(0.25f);                    // 1.25 V
+   * dac.write(hal::scale{ 445, 1000 });  // 2.225 V
+   * dac.write(hal::upercent16(65'535));  // 5 V, already scaled
+   * ```
    *
-   *   - 0.000V (0.000%) is 65535 * 0.000 = 0
-   *   - 1.250V (25.00%) is 65535 * 0.250 = 16383
-   *   - 2.225V (44.50%) is 65535 * 0.445 = 29163
-   *   - 5.000V (100.0%) is 65535 * 1.000 = 65535
+   * A DAC with fewer than 16 bits sets its output register to the most
+   * significant bits of `p_level.value()`.
    *
-   * For drivers where the underlying hardware has a DAC precision below
-   * 16-bits, the behavior of this API is to set the DAC output register value
-   * to the most significant bits of the u16 value. This preserves the most
-   * significant information about the intended dac percentage value.
-   *
-   * @param p_percentage - value from 0 (0x0000) to 65535 (0xFFFF) representing
-   * the proportion of the output voltage from the Vss to Vcc.
+   * @param p_level - 0% to 100% of the range from Vss to Vcc; see
+   * `hal::upercent`
    */
-  void write(u16 p_percentage)
+  void write(upercent16 p_level)
   {
-    driver_write(p_percentage);
+    driver_write(p_level);
   }
 
 protected:
   ~dac16() = default;
 
 private:
-  virtual void driver_write(u16 p_percentage) = 0;
+  virtual void driver_write(upercent16 p_level) = 0;
 };
 
 // NOTE: If a dac24, for dac precisions between 17 and 24, is desired by
