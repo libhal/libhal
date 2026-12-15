@@ -63,19 +63,131 @@ with the pin resistor configuration enum.
 
 ## Physical quantities and time
 
-libhal chooses the representation of each alias for embedded use. Most physical
-quantities use `float`; `hal::hertz` uses a 32-bit unsigned integer because whole
-hertz are sufficient for typical interface configuration and avoid floating
-point operations for those values. Time intervals use
-`std::chrono::nanoseconds` through `hal::time_duration`.
+Every interface exchanges whole numbers. They keep their full precision and need
+no floating point hardware. Frequencies are whole hertz in a `hal::u32`. Time
+intervals use `std::chrono::nanoseconds` through `hal::time_duration`.
+
+Sensor readings, servo commands and motor velocities are whole numbers of a
+small unit in a `hal::i64`. The micro units reach about ±9.2 × 10¹² of the full
+unit, such as volts, and the nano units about ±9.2 × 10⁹. That leaves room to
+add up readings for a long time, or to multiply two of them, without overflow.
+
+Dividing a reading by a constant is fast. Dividing it by a value known only at
+run time is slow on 32-bit microcontrollers.
 
 ```{doxygentypedef} hal::time_duration
 ```
 
-```{doxygentypedef} hal::common_rep_t
+```{doxygentypedef} hal::hertz
 ```
 
-```{doxygentypedef} hal::hertz
+```{doxygentypedef} hal::microamperes
+```
+
+```{doxygentypedef} hal::microvolts
+```
+
+```{doxygentypedef} hal::micrometers
+```
+
+```{doxygentypedef} hal::microdegrees
+```
+
+```{doxygentypedef} hal::microdegrees_per_second
+```
+
+```{doxygentypedef} hal::micro_gravity
+```
+
+```{doxygentypedef} hal::nanoteslas
+```
+
+```{doxygentypedef} hal::micronewton_meters
+```
+
+```{doxygentypedef} hal::nanokelvin
+```
+
+```{cpp:struct} hal::standard_gravity
+The unit of `hal::micro_gravity`: standard gravity, g, exactly 9.80665 m/s².
+Accelerometer datasheets give their sensitivity in it.
+```
+
+## Converting readings
+
+These functions convert a reading to a larger unit. By default the result is a
+`hal::i64`, rounded to the nearest whole number. Ask for `float` to keep the
+fraction:
+
+```cpp
+auto const reading = sensor.read();                  // 3,312,000 µV
+auto const millivolts = hal::to_millivolts(reading); // 3312 mV
+auto const volts = hal::to_volts<float>(reading);    // 3.312 V
+```
+
+```{doxygenfunction} hal::to_amperes
+```
+
+```{doxygenfunction} hal::to_milliamperes
+```
+
+```{doxygenfunction} hal::to_volts
+```
+
+```{doxygenfunction} hal::to_millivolts
+```
+
+```{doxygenfunction} hal::to_meters
+```
+
+```{doxygenfunction} hal::to_millimeters
+```
+
+```{doxygenfunction} hal::to_degrees
+```
+
+```{doxygenfunction} hal::to_degrees_per_second
+```
+
+```{doxygenfunction} hal::to_rpm
+```
+
+```{doxygenfunction} hal::to_gravity
+```
+
+```{doxygenfunction} hal::to_milli_gravity
+```
+
+```{doxygenfunction} hal::to_meters_per_second_squared
+```
+
+```{doxygenfunction} hal::to_microteslas
+```
+
+```{doxygenfunction} hal::to_newton_meters
+```
+
+```{doxygenfunction} hal::to_millinewton_meters
+```
+
+```{doxygenfunction} hal::to_kelvin
+```
+
+```{doxygenfunction} hal::to_millikelvin
+```
+
+```{doxygenfunction} hal::to_celsius
+```
+
+```{doxygenconcept} hal::sensor_conversion_rep
+```
+
+## Floating point quantities
+
+These aliases hold a `float`. No interface takes or returns them. They are for
+calculations in an application, and `hal::to_revolutions()` returns one.
+
+```{doxygentypedef} hal::common_rep_t
 ```
 
 ```{doxygentypedef} hal::acceleration
