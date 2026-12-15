@@ -79,8 +79,7 @@ export using common_rep_t = float;
 /// pay for floating point operations on frequency values.
 export using hertz = quantity<si::hertz, u32>;
 
-/// Type for acceleration represented in the force applied by gravity at sea
-/// level.
+/// Type for acceleration represented in meters per second squared.
 export using acceleration =
   quantity<si::metre / pow<2>(si::second), common_rep_t>;
 /// Velocity in metres per second.
@@ -108,7 +107,7 @@ export using rpm = quantity<angular::revolution / si::minute, common_rep_t>;
 /// Type for length represented in meters.
 export using meters = quantity<si::metre, common_rep_t>;
 
-/// Type for magnetic field represented in gauss.
+/// Type for magnetic flux density represented in teslas.
 export using teslas = quantity<si::tesla, common_rep_t>;
 
 /// Type for torque represented in newton meters.
@@ -151,7 +150,7 @@ export using microdegrees_per_second =
 export using micro_gravity = quantity<si::micro<standard_gravity>, i64>;
 /// Magnetic flux density in whole nanoteslas
 export using nanoteslas = quantity<si::nano<si::tesla>, i64>;
-/// Angle in whole microdegrees: ±25,620 turns in 1 µ° steps
+/// Angle in whole microdegrees, up to about ±25.6 billion turns
 export using microdegrees = quantity<si::micro<angular::degree>, i64>;
 /// Torque in whole micronewton meters
 export using micronewton_meters =
