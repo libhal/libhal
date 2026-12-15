@@ -63,66 +63,23 @@ with the pin resistor configuration enum.
 
 ## Physical quantities and time
 
-libhal chooses the representation of each alias for embedded use. The aliases in
-this section use `float`, except for `hal::hertz`. It uses a 32-bit unsigned
-integer because whole hertz are sufficient for typical interface configuration
-and avoid floating point operations for those values. Time intervals use
-`std::chrono::nanoseconds` through `hal::time_duration`.
+Every interface exchanges whole numbers. They keep their full precision and need
+no floating point hardware. Frequencies are whole hertz in a `hal::u32`. Time
+intervals use `std::chrono::nanoseconds` through `hal::time_duration`.
 
-Sensor readings and servo commands use the whole-number types in the next
-section.
+Sensor readings, servo commands and motor velocities are whole numbers of a
+small unit in a `hal::i64`. The micro units reach about ±9.2 × 10¹² of the full
+unit, such as volts, and the nano units about ±9.2 × 10⁹. That leaves room to
+add up readings for a long time, or to multiply two of them, without overflow.
+
+Dividing a reading by a constant is fast. Dividing it by a value known only at
+run time is slow on 32-bit microcontrollers.
 
 ```{doxygentypedef} hal::time_duration
 ```
 
-```{doxygentypedef} hal::common_rep_t
-```
-
 ```{doxygentypedef} hal::hertz
 ```
-
-```{doxygentypedef} hal::acceleration
-```
-
-```{doxygentypedef} hal::velocity
-```
-
-```{doxygentypedef} hal::amperes
-```
-
-```{doxygentypedef} hal::volts
-```
-
-```{doxygentypedef} hal::kelvin
-```
-
-```{doxygentypedef} hal::revolutions
-```
-
-```{doxygentypedef} hal::angular_velocity
-```
-
-```{doxygentypedef} hal::rpm
-```
-
-```{doxygentypedef} hal::meters
-```
-
-```{doxygentypedef} hal::teslas
-```
-
-```{doxygentypedef} hal::newton_meter
-```
-
-## Sensor readings and servo commands
-
-Sensors return, and servos and velocity motors take, whole numbers of a small
-unit in a `hal::i64`. The micro units reach about ±9.2 × 10¹² of the full unit,
-such as volts, and the nano units about ±9.2 × 10⁹. That leaves room to add up
-readings for a long time, or to multiply two of them, without overflow.
-
-Dividing a reading by a constant is fast. Dividing it by a value known only at
-run time is slow on 32-bit microcontrollers.
 
 ```{doxygentypedef} hal::microamperes
 ```
@@ -223,6 +180,47 @@ auto const volts = hal::to_volts<float>(reading);    // 3.312 V
 ```
 
 ```{doxygenconcept} hal::sensor_conversion_rep
+```
+
+## Floating point quantities
+
+These aliases hold a `float`. No interface takes or returns them. They are for
+calculations in an application, and `hal::to_revolutions()` returns one.
+
+```{doxygentypedef} hal::common_rep_t
+```
+
+```{doxygentypedef} hal::acceleration
+```
+
+```{doxygentypedef} hal::velocity
+```
+
+```{doxygentypedef} hal::amperes
+```
+
+```{doxygentypedef} hal::volts
+```
+
+```{doxygentypedef} hal::kelvin
+```
+
+```{doxygentypedef} hal::revolutions
+```
+
+```{doxygentypedef} hal::angular_velocity
+```
+
+```{doxygentypedef} hal::rpm
+```
+
+```{doxygentypedef} hal::meters
+```
+
+```{doxygentypedef} hal::teslas
+```
+
+```{doxygentypedef} hal::newton_meter
 ```
 
 ## Percentages and scales
