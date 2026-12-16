@@ -96,7 +96,7 @@ void spi_configure_test() noexcept
     test.configure(default_settings);
 
     // Verify
-    expect((100 * kHz) == test.configured_settings.clock_rate);
+    expect((1 * MHz) == test.configured_settings.clock_rate);
     expect(hal::spi_channel::mode::m0 == test.configured_settings.bus_mode);
   };
 }
@@ -560,7 +560,7 @@ void spi_bus_manager_test()
     // The rejected settings weren't kept
     channel.chip_select(true);
     expect(that % 1 == bus.configured.size());
-    expect((100 * kHz) == bus.configured.front().clock_rate);
+    expect((1 * MHz) == bus.configured.front().clock_rate);
   };
 
   "a mode the bus can't use is reported when selecting"_test = []() {

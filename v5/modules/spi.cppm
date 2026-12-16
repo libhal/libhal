@@ -98,8 +98,12 @@ export struct spi_settings
    * the bus can go is rejected by `configure()`, since running a device faster
    * than asked is not. `clock_rate()` reports the exact rate either way, so a
    * driver can check before configuring.
+   *
+   * The default, 1 MHz, suits most SPI devices. Set the rate for a device
+   * that needs a slower clock, such as an SD card, which must start at 400 kHz
+   * or less.
    */
-  hertz clock_rate = 100 * si::unit_symbols::kHz;
+  hertz clock_rate = 1 * si::unit_symbols::MHz;
 
   /**
    * @brief Bus mode select field
