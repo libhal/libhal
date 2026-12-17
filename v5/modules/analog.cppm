@@ -205,7 +205,7 @@ private:
  * # Blocks
  *
  * `read()` fills one block. `read_blocks()` fills one after another, with no
- * gap between them. It gets them from a supplier, which is a lambda or an
+ * gap between them. It gets them from a "supplier", which is a lambda or an
  * object that implements `block_supplier`. Each time a block is full,
  * `read_blocks()` passes it to the supplier, and the supplier returns another
  * one to fill. An empty block ends the stream.
@@ -290,13 +290,14 @@ public:
   /**
    * @brief Set how many samples to take per second
    *
-   * The hardware may not be able to make `p_rate` exactly, so it runs at the
-   * closest rate it can. `rate()` reports what it made. An implementation with
-   * a fixed rate ignores this.
+   * The hardware may not be able to generate `p_rate` exactly, so it runs at
+   * the closest rate it can. `rate()` reports the actual sampling rate. An
+   * implementation with a fixed rate ignores this and always returns its fixed
+   * rate via `rate()`.
    *
    * @param p_rate - the rate to sample at
    * @throws hal::device_or_resource_busy - if the supplier calls this during a
-   * stream. End the stream first.
+   * stream. To prevent this, end the stream first.
    */
   void rate(hertz p_rate)
   {
@@ -320,8 +321,9 @@ public:
    * Blocks the calling context until the stream ends. Samples are evenly
    * spaced, including from one block to the next.
    *
-   * @param p_supplier - takes the full blocks and gives the ones to fill. Only
-   * used during the call.
+   * @param p_supplier - takes the full blocks and gives the ones to fill. The
+   * supplier is not lifetime bound to this driver because this reference is
+   * required to only be used during the call.
    * @throws hal::io_error - if the supplier was too late with a block, or the
    * hardware lost a sample. The contents of the blocks that weren't passed
    * back are unspecified.
@@ -370,8 +372,7 @@ public:
    *
    * Blocks the calling context until it is full. The samples are all taken
    * after the call starts. Two calls in a row leave a gap between them; use
-   * `read_blocks()` to avoid that. To measure the gap, time one call with a
-   * `hal::steady_clock`, and subtract `p_samples.size() - 1` sample periods.
+   * `read_blocks()` to avoid that.
    *
    * @param p_samples - where the samples go. Returns right away if it's empty.
    * @throws hal::io_error - if the hardware lost a sample
@@ -405,7 +406,7 @@ private:
  * # Blocks
  *
  * `write()` outputs one block. `write_blocks()` outputs one after another, with
- * no gap between them. It gets them from a supplier, which is a lambda or an
+ * no gap between them. It gets them from a "supplier", which is a lambda or an
  * object that implements `block_supplier`. Each time a block is finished,
  * `write_blocks()` passes it back to the supplier, and the supplier returns
  * another one to output. An empty block ends the stream.
@@ -509,13 +510,14 @@ public:
   /**
    * @brief Set how many samples to output per second
    *
-   * The hardware may not be able to make `p_rate` exactly, so it runs at the
-   * closest rate it can. `rate()` reports what it made. An implementation with
-   * a fixed rate ignores this.
+   * The hardware may not be able to generate `p_rate` exactly, so it runs at
+   * the closest rate it can. `rate()` reports the actual output rate. An
+   * implementation with a fixed rate ignores this and always returns its fixed
+   * rate via `rate()`.
    *
    * @param p_rate - the rate to output samples at
    * @throws hal::device_or_resource_busy - if the supplier calls this during a
-   * stream. End the stream first.
+   * stream. To prevent this, end the stream first.
    */
   void rate(hertz p_rate)
   {
@@ -539,8 +541,9 @@ public:
    * Blocks the calling context until the last sample is on the output. Samples
    * are evenly spaced, including from one block to the next.
    *
-   * @param p_supplier - gives the blocks to output, and takes them back. Only
-   * used during the call.
+   * @param p_supplier - gives the blocks to output, and takes them back. The
+   * supplier is not lifetime bound to this driver because this reference is
+   * required to only be used during the call.
    * @throws hal::io_error - if the supplier was too late with a block, or the
    * hardware didn't get a sample in time. The output holds its last level.
    * @throws hal::device_or_resource_busy - if the supplier calls this during a
@@ -588,8 +591,7 @@ public:
    *
    * Blocks the calling context until the last sample is on the output. Two
    * calls in a row leave a gap between them; use `write_blocks()` to avoid
-   * that. To measure the gap, time one call with a `hal::steady_clock`, and
-   * subtract `p_samples.size() - 1` sample periods.
+   * that.
    *
    * @param p_samples - the levels to output. Returns right away if it's empty.
    * @throws hal::io_error - if the hardware didn't get a sample in time
