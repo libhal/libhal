@@ -204,25 +204,33 @@ private:
  *
  * # Blocks
  *
- * `read()` fills one block. `read_blocks()` fills one after another with no
- * gap between them, for as long as it's given more:
+ * `read()` fills one block. `read_blocks()` fills one after another, with no
+ * gap between them. It gets them from a supplier, which is a lambda or an
+ * object that implements `block_supplier`. Each time a block is full,
+ * `read_blocks()` passes it to the supplier, and the supplier returns another
+ * one to fill. An empty block ends the stream.
+ *
+ * The next block is already filling by then. If it is full before the supplier
+ * returns another one, `read_blocks()` throws `hal::io_error`.
+ *
+ * With threads, let the supplier hand the full block to another thread, and
+ * return one that thread is done with. This takes at least three blocks:
  *
  * ```cpp
- * using namespace mp_units::si::unit_symbols;
- *
- * std::array<std::array<hal::u16, 512>, 2> blocks{};
- * hal::usize index = 0;
- *
- * sensor.rate(10 * kHz);
+ * // Queues that the application provides. free_blocks starts with every block.
  * sensor.read_blocks([&](std::span<hal::u16> p_filled) -> std::span<hal::u16> {
- *   process(p_filled);  // empty for the first two calls
+ *   if (not p_filled.empty()) {    // empty for the first two calls
+ *     full_blocks.push(p_filled);  // another thread works on it
+ *   }
  *   if (finished) {
  *     return {};
  *   }
- *   index = (index + 1) % 2;
- *   return blocks[index];
+ *   return free_blocks.pop();      // waits for that thread to return one
  * });
  * ```
+ *
+ * Without threads, work on the full block in the supplier, and then return it
+ * or another one. Two blocks are enough for this.
  *
  * # Threads
  *
@@ -241,9 +249,10 @@ private:
  * 4. Call the supplier only from the calling context, never from an
  *    interrupt.
  * 5. Pass every full block back once, in order.
- * 6. If there is no upcoming block when one is full, stop. If the supplier
- *    then returns a block, it was late: throw `hal::io_error`. If it returns an
- *    empty one, the stream ended as planned.
+ * 6. If there is no upcoming block when one is full, the interrupt stops the
+ *    stream and wakes the calling context. If the supplier then returns an
+ *    empty block, the stream ended as planned. If it returns any other block,
+ *    it was late, so the calling context throws `hal::io_error`.
  * 7. Throw `hal::device_or_resource_busy` if `rate(hertz)` or another read is
  *    called during a stream, which the supplier can do.
  * 8. Have the hardware put each result in the most significant bits if it can.
@@ -393,24 +402,43 @@ private:
  * reference). A DAC with fewer than 16 bits uses the most significant bits. For
  * signed samples, as in 16-bit WAV files, add 32,768 to each first.
  *
- * `write()` outputs one block. `write_blocks()` outputs one after another with
- * no gap between them, for as long as it's given more:
+ * # Blocks
+ *
+ * `write()` outputs one block. `write_blocks()` outputs one after another, with
+ * no gap between them. It gets them from a supplier, which is a lambda or an
+ * object that implements `block_supplier`. Each time a block is finished,
+ * `write_blocks()` passes it back to the supplier, and the supplier returns
+ * another one to output. An empty block ends the stream.
+ *
+ * The next block is already being output by then. If it is finished before the
+ * supplier returns another one, `write_blocks()` throws `hal::io_error`.
+ *
+ * With threads, let another thread prepare the blocks, and let the supplier
+ * only pass them on. This takes at least three blocks:
  *
  * ```cpp
- * std::array<std::array<hal::u16, 1152>, 2> blocks{};
- * hal::usize index = 0;
- *
- * speaker.rate(song.rate());
+ * // A queue and a semaphore that the application provides. The other thread
+ * // pushes an empty block after the last one.
+ * bool finished = false;
  * speaker.write_blocks(
- *   [&](std::span<hal::u16 const>) -> std::span<hal::u16 const> {
- *     if (song.finished()) {
+ *   [&](std::span<hal::u16 const> p_finished) -> std::span<hal::u16 const> {
+ *     if (not p_finished.empty()) {  // empty for the first two calls
+ *       free_blocks.release();       // the other thread can reuse it
+ *     }
+ *     if (finished) {
  *       return {};
  *     }
- *     index = (index + 1) % 2;
- *     song.decode(blocks[index]);
- *     return blocks[index];
+ *     auto const next = ready_blocks.pop();
+ *     finished = next.empty();
+ *     return next;
  *   });
  * ```
+ *
+ * Counting the free blocks is enough, because they finish in the order they
+ * were given.
+ *
+ * Without threads, prepare the next block in the supplier. Two blocks are
+ * enough for this.
  *
  * # The output holds its last level
  *
@@ -442,9 +470,10 @@ private:
  * 4. Call the supplier only from the calling context, never from an
  *    interrupt.
  * 5. Pass every finished block back once, in order.
- * 6. If there is no upcoming block when one is finished, stop. If the supplier
- *    then returns a block, it was late: throw `hal::io_error`. If it returns an
- *    empty one, the stream ended as planned.
+ * 6. If there is no upcoming block when one is finished, the interrupt stops
+ *    the stream and wakes the calling context. If the supplier then returns an
+ *    empty block, the stream ended as planned. If it returns any other block,
+ *    it was late, so the calling context throws `hal::io_error`.
  * 7. Throw `hal::device_or_resource_busy` if `rate(hertz)` or another write is
  *    called during a stream, which the supplier can do.
  * 8. Hold the last level whenever the stream stops, and never repeat a block.
