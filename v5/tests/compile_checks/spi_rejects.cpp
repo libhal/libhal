@@ -34,23 +34,24 @@ void manager_on_temporary_lock(fake_spi_bus& p_bus)
 void channel_on_temporary_pin(hal::spi_bus_manager<>& p_manager)
 {
   // expected-error@+1 {{invokes a deleted function}}
-  auto channel = p_manager.acquire_channel(fake_output_pin{});
+  hal::spi_bus_channel channel(p_manager, fake_output_pin{});
 }
 
 // The manager tracks channels by address.
 void copy_channel(hal::spi_bus_manager<>& p_manager, fake_output_pin& p_pin)
 {
-  auto channel = p_manager.acquire_channel(p_pin);
+  hal::spi_bus_channel channel(p_manager, p_pin);
   // expected-error@+1 {{call to deleted constructor}}
   auto copy = channel;
 }
 
-// Only the manager creates channels.
-void construct_channel_directly(hal::spi_bus_manager<>& p_manager,
-                                fake_output_pin& p_pin)
+// So must the manager.
+void channel_on_temporary_manager(fake_spi_bus& p_bus,
+                                  hal::no_op_lock& p_lock,
+                                  fake_output_pin& p_pin)
 {
-  // expected-error@+1 {{calling a private constructor}}
-  hal::spi_bus_manager<>::channel channel(p_manager, p_pin, {});
+  // expected-error@+1 {{invokes a deleted function}}
+  hal::spi_bus_channel channel(hal::spi_bus_manager(p_bus, p_lock), p_pin);
 }
 
 // The factory has to return a bus.

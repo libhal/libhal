@@ -140,7 +140,7 @@ concept factory_of = callable<Factory, T()>;
  * {
  *   // The factory's return type gives the held type.
  *   static hal::no_destroy channel(
- *     [] { return spi_manager().acquire_channel(flash_select()); });
+ *     [] { return hal::spi_bus_channel(spi_manager(), flash_select()); });
  *   return channel;
  * }
  * ```

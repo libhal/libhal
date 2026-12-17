@@ -21,24 +21,23 @@ namespace {
 hal::no_op_lock single_context;
 }  // namespace
 
-hal::spi_bus_manager<>::channel channel_outlives_manager(fake_spi_bus& p_bus,
-                                                         fake_output_pin& p_pin)
+hal::spi_bus_channel channel_outlives_manager(fake_spi_bus& p_bus,
+                                              fake_output_pin& p_pin)
 {
   hal::spi_bus_manager local(p_bus, single_context);
   // Only Clang's returned-stack-address warning reports this one. The lifetime
   // safety analysis doesn't follow the call through the conversion to the
   // manager's base class, where acquire_channel() is declared.
   // expected-error@+1 {{address of stack memory}}
-  return local.acquire_channel(p_pin);
+  return hal::spi_bus_channel(local, p_pin);
 }
 
-hal::spi_bus_manager<>::channel channel_outlives_pin(
-  hal::spi_bus_manager<>& p_manager)
+hal::spi_bus_channel channel_outlives_pin(hal::spi_bus_manager<>& p_manager)
 {
   fake_output_pin local;
   // expected-error@+2 {{is returned}}
   // expected-error@+1 {{address of stack memory}}
-  return p_manager.acquire_channel(local);
+  return hal::spi_bus_channel(p_manager, local);
 }
 
 hal::spi_bus_manager<> const* static_manager_on_local_bus()

@@ -128,13 +128,13 @@ export struct spi_settings
  * uses directly.
  *
  * A driver for a device that shares a bus with others takes a
- * `hal::spi_channel` instead. `hal::spi_bus_manager` makes channels from a
- * bus: it selects one device at a time and applies each channel's settings
- * when it selects it.
+ * `hal::spi_channel` instead. `hal::spi_bus_manager` shares a bus between
+ * `hal::spi_bus_channel`s: it selects one device at a time and applies each
+ * channel's settings when it selects it.
  *
- * Platforms implement this interface, not `hal::spi_channel`. The manager
- * gives device drivers channels, so the logic that keeps devices from
- * talking over each other is written once, in one place.
+ * Platforms implement this interface, not `hal::spi_channel`, so the logic
+ * that keeps devices from talking over each other is written once, in one
+ * place.
  *
  * This interface supports the most common SPI features:
  *
@@ -268,9 +268,9 @@ private:
  * # Implementing this interface
  *
  * Don't, if you can implement `hal::raw_spi_bus` instead.
- * `hal::spi_bus_manager` turns any `hal::raw_spi_bus` into channels that
- * meet every requirement below, so a platform with an SPI peripheral and
- * GPIOs implements only the bus.
+ * `hal::spi_bus_manager` and `hal::spi_bus_channel` turn any
+ * `hal::raw_spi_bus` into channels that meet every requirement below, so a
+ * platform with an SPI peripheral and GPIOs implements only the bus.
  *
  * Implement `hal::spi_channel` directly only when you don't control chip
  * select or bus arbitration, for example:
@@ -498,40 +498,23 @@ private:
                                mem::scatter_span<byte> p_data_in,
                                byte p_filler) = 0;
 };
+
+export class spi_bus_channel;
+
 /**
  * @brief The part of `hal::spi_bus_manager` that doesn't depend on the bus
  * type
  *
- * Every manager, whatever bus type it holds, hands out this one channel type.
+ * A `hal::spi_bus_channel` refers to its manager through this class, so one
+ * channel type works with every manager, whatever bus type it holds.
  */
 class spi_bus_manager_base
 {
 public:
-  class channel;
-
   spi_bus_manager_base(spi_bus_manager_base const&) = delete;
   spi_bus_manager_base& operator=(spi_bus_manager_base const&) = delete;
   spi_bus_manager_base(spi_bus_manager_base&&) = delete;
   spi_bus_manager_base& operator=(spi_bus_manager_base&&) = delete;
-
-  /**
-   * @brief Acquire a channel for one device on the bus
-   *
-   * Drives the chip select pin high (deselected).
-   *
-   * @param p_chip_select - output pin that selects the device. It is driven
-   * low while the channel has the device selected and high otherwise.
-   * @param p_settings - settings applied to the bus whenever this channel
-   * selects its device
-   * @return channel - the channel, which can't be copied or moved
-   * @throws hal::operation_not_supported - if the bus can't run as slowly as
-   * `p_settings.clock_rate`. A mode the bus can't use is reported when the
-   * channel selects its device.
-   */
-  [[nodiscard]] channel acquire_channel(hal::ref<output_pin> p_chip_select
-                                        [[clang::lifetimebound]],
-                                        spi_settings const& p_settings = {})
-    [[clang::lifetimebound]];
 
 protected:
   /// Construct a manager that shares the bus under the supplied lock.
@@ -544,48 +527,70 @@ protected:
   ~spi_bus_manager_base() = default;
 
 private:
-  void select(channel& p_channel);
-  void deselect(channel& p_channel);
+  friend class spi_bus_channel;
+
+  void select(spi_bus_channel& p_channel);
+  void deselect(spi_bus_channel& p_channel);
   void reject_too_slow(spi_settings const& p_settings);
 
   hal::ref<raw_spi_bus> m_bus;
   hal::ref<basic_lock> m_lock;
   /// The channel whose device is selected, if any
-  channel* m_selected = nullptr;
+  spi_bus_channel* m_selected = nullptr;
 };
 
 /**
- * @brief One device on a bus shared by `hal::spi_bus_manager`
+ * @brief One device on a bus shared by a `hal::spi_bus_manager`
  *
- * Only a manager's `acquire_channel()` creates one.
+ * ```cpp
+ * static hal::spi_bus_manager bus(spi1, single_context);
+ * static hal::spi_bus_channel flash(
+ *   bus, flash_chip_select, { .clock_rate = 4 * MHz });
+ * ```
  */
-class spi_bus_manager_base::channel final : public spi_channel
+export class spi_bus_channel final : public spi_channel
 {
 public:
-  channel(channel const&) = delete;
-  channel& operator=(channel const&) = delete;
-  channel(channel&&) = delete;
-  channel& operator=(channel&&) = delete;
+  /**
+   * @brief Add a device to the manager's bus
+   *
+   * Drives the chip select pin high (deselected).
+   *
+   * @param p_manager - the `hal::spi_bus_manager` that shares the bus
+   * @param p_chip_select - output pin that selects the device. It is driven
+   * low while the channel has the device selected and high otherwise.
+   * @param p_settings - settings applied to the bus whenever this channel
+   * selects its device
+   * @throws hal::operation_not_supported - if the bus can't run as slowly as
+   * `p_settings.clock_rate`. The pin isn't touched. A mode the bus can't use
+   * is reported when the channel selects its device.
+   */
+  spi_bus_channel(hal::ref<spi_bus_manager_base> p_manager
+                  [[clang::lifetimebound]],
+                  hal::ref<output_pin> p_chip_select [[clang::lifetimebound]],
+                  spi_settings const& p_settings = {})
+    : m_manager(p_manager)
+    , m_chip_select(p_chip_select)
+    , m_settings(p_settings)
+  {
+    m_manager->reject_too_slow(p_settings);
+    // Start deselected, as if chip_select(false) were called.
+    m_chip_select->level(true);
+  }
+
+  spi_bus_channel(spi_bus_channel const&) = delete;
+  spi_bus_channel& operator=(spi_bus_channel const&) = delete;
+  spi_bus_channel(spi_bus_channel&&) = delete;
+  spi_bus_channel& operator=(spi_bus_channel&&) = delete;
 
   /// Deselect the device if this channel still has it selected
-  ~channel()
+  ~spi_bus_channel()
   {
     m_manager->deselect(*this);
   }
 
 private:
   friend class spi_bus_manager_base;
-
-  channel(spi_bus_manager_base& p_manager,
-          output_pin& p_chip_select,
-          spi_settings const& p_settings)
-    : m_manager(p_manager)
-    , m_chip_select(p_chip_select)
-    , m_settings(p_settings)
-  {
-    // Start deselected, as if chip_select(false) were called.
-    m_chip_select->level(true);
-  }
 
   void driver_configure(spi_settings const& p_settings) override
   {
@@ -620,7 +625,7 @@ private:
     // Deselects even if the transfer throws.
     struct deselect_on_exit
     {
-      channel& self;
+      spi_bus_channel& self;
       ~deselect_on_exit()
       {
         self.m_manager->deselect(self);
@@ -634,15 +639,6 @@ private:
   spi_settings m_settings;
 };
 
-inline spi_bus_manager_base::channel spi_bus_manager_base::acquire_channel(
-  hal::ref<output_pin> p_chip_select,
-  spi_settings const& p_settings)
-{
-  // Before touching the pin.
-  reject_too_slow(p_settings);
-  return { *this, *p_chip_select, p_settings };
-}
-
 inline void spi_bus_manager_base::reject_too_slow(
   spi_settings const& p_settings)
 {
@@ -652,7 +648,7 @@ inline void spi_bus_manager_base::reject_too_slow(
   }
 }
 
-inline void spi_bus_manager_base::select(channel& p_channel)
+inline void spi_bus_manager_base::select(spi_bus_channel& p_channel)
 {
   if (m_selected == &p_channel) {
     return;
@@ -678,7 +674,7 @@ inline void spi_bus_manager_base::select(channel& p_channel)
   std::ignore = guard.release();
 }
 
-inline void spi_bus_manager_base::deselect(channel& p_channel)
+inline void spi_bus_manager_base::deselect(spi_bus_channel& p_channel)
 {
   if (m_selected != &p_channel) {
     return;
@@ -712,14 +708,13 @@ class spi_bus_storage<raw_spi_bus>
 /// @endcond
 
 /**
- * @brief Makes `hal::spi_channel`s from a `hal::raw_spi_bus`, selecting one
- * device at a time
+ * @brief Shares a `hal::raw_spi_bus` between devices, selecting one at a time
  *
- * Each channel drives one device's chip select pin and remembers that
- * device's settings. Selecting a channel configures the bus with its settings
- * and drives its chip select low. This is how a platform's `hal::raw_spi_bus`
- * becomes channels for device drivers, without each platform implementing
- * channels itself.
+ * Construct a `hal::spi_bus_channel` from the manager for each device. The
+ * channel drives that device's chip select pin and remembers its settings.
+ * Selecting a channel configures the bus with its settings and drives its chip
+ * select low. This is how a platform's `hal::raw_spi_bus` becomes channels for
+ * device drivers, without each platform implementing channels itself.
  *
  * Only one channel may have its device selected at a time. Every manager
  * takes a `hal::basic_lock`: selecting takes it and deselecting releases it.
@@ -751,12 +746,9 @@ class spi_bus_storage<raw_spi_bus>
  * static hal::stm32f1::spi bus2(hal::stm32f1::peripheral::spi2);
  * static hal::spi_bus_manager spi2(bus2, single_context);
  *
- * static auto flash = spi1.acquire_channel(flash_chip_select);
- * static auto imu = spi1.acquire_channel(imu_chip_select, imu_settings);
+ * static hal::spi_bus_channel flash(spi1, flash_chip_select);
+ * static hal::spi_bus_channel imu(spi1, imu_chip_select, imu_settings);
  * ```
- *
- * Every manager hands out the same channel type,
- * `hal::spi_bus_manager<>::channel`, whatever bus type it holds.
  *
  * The lock, every chip select pin, and a bus the manager doesn't own must
  * outlive the manager, and the manager must outlive its channels.
