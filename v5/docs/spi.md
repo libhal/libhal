@@ -9,6 +9,9 @@
 ```{doxygenclass} hal::spi_bus_manager_base
 ```
 
+```{doxygenclass} hal::spi_bus_channel
+```
+
 ```{doxygenclass} hal::spi_channel
 ```
 

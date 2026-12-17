@@ -407,7 +407,7 @@ void spi_bus_manager_test()
     hal::spi_bus_manager manager(bus, single_context);
 
     // Exercise
-    auto channel = manager.acquire_channel(chip_select);
+    hal::spi_bus_channel channel(manager, chip_select);
 
     // Verify
     expect(chip_select.high);
@@ -422,7 +422,7 @@ void spi_bus_manager_test()
       hal::spi_bus_manager manager(bus, single_context);
       hal::spi_settings const settings{ .clock_rate = 1 * MHz,
                                         .bus_mode = hal::spi_mode::m1 };
-      auto channel = manager.acquire_channel(chip_select, settings);
+      hal::spi_bus_channel channel(manager, chip_select, settings);
 
       // Exercise
       channel.chip_select(true);
@@ -442,9 +442,9 @@ void spi_bus_manager_test()
     fake_pin flash_select;
     fake_pin imu_select;
     hal::spi_bus_manager manager(bus, single_context);
-    auto flash =
-      manager.acquire_channel(flash_select, { .clock_rate = 4 * MHz });
-    auto imu = manager.acquire_channel(imu_select, { .clock_rate = 1 * MHz });
+    hal::spi_bus_channel flash(
+      manager, flash_select, { .clock_rate = 4 * MHz });
+    hal::spi_bus_channel imu(manager, imu_select, { .clock_rate = 1 * MHz });
     std::array<hal::byte, 1> data{};
 
     // Exercise
@@ -465,8 +465,8 @@ void spi_bus_manager_test()
     fake_pin flash_select;
     fake_pin imu_select;
     hal::spi_bus_manager manager(bus, single_context);
-    auto flash = manager.acquire_channel(flash_select);
-    auto imu = manager.acquire_channel(imu_select);
+    hal::spi_bus_channel flash(manager, flash_select);
+    hal::spi_bus_channel imu(manager, imu_select);
     flash.chip_select(true);
     std::array<hal::byte, 1> data{};
 
@@ -490,7 +490,7 @@ void spi_bus_manager_test()
     fake_bus bus;
     fake_pin chip_select;
     hal::spi_bus_manager manager(bus, single_context);
-    auto channel = manager.acquire_channel(chip_select);
+    hal::spi_bus_channel channel(manager, chip_select);
     channel.chip_select(true);
 
     // Exercise
@@ -507,7 +507,7 @@ void spi_bus_manager_test()
       fake_bus bus;
       fake_pin chip_select;
       hal::spi_bus_manager manager(bus, single_context);
-      auto channel = manager.acquire_channel(chip_select);
+      hal::spi_bus_channel channel(manager, chip_select);
       std::array<hal::byte, 1> data{};
       bus.throw_on_transfer = true;
 
@@ -529,11 +529,11 @@ void spi_bus_manager_test()
     fake_pin flash_select;
     fake_pin imu_select;
     hal::spi_bus_manager manager(bus, single_context);
-    auto imu = manager.acquire_channel(imu_select);
+    hal::spi_bus_channel imu(manager, imu_select);
 
     // Exercise
     {
-      auto flash = manager.acquire_channel(flash_select);
+      hal::spi_bus_channel flash(manager, flash_select);
       flash.chip_select(true);
     }
 
@@ -548,14 +548,14 @@ void spi_bus_manager_test()
     fake_bus bus;
     fake_pin chip_select;
     hal::spi_bus_manager manager(bus, single_context);
-    auto channel = manager.acquire_channel(chip_select);
+    hal::spi_bus_channel channel(manager, chip_select);
 
     // Exercise + Verify
     expect(throws<hal::operation_not_supported>(
       [&]() { channel.configure({ .clock_rate = 10 * hal::hertz::unit }); }));
     expect(throws<hal::operation_not_supported>([&]() {
-      static_cast<void>(manager.acquire_channel(
-        chip_select, { .clock_rate = 10 * hal::hertz::unit }));
+      hal::spi_bus_channel too_slow(
+        manager, chip_select, { .clock_rate = 10 * hal::hertz::unit });
     }));
     // The rejected settings weren't kept
     channel.chip_select(true);
@@ -569,8 +569,8 @@ void spi_bus_manager_test()
     fake_pin chip_select;
     fake_lock lock;
     hal::spi_bus_manager manager(bus, lock);
-    auto channel =
-      manager.acquire_channel(chip_select, { .bus_mode = hal::spi_mode::m3 });
+    hal::spi_bus_channel channel(
+      manager, chip_select, { .bus_mode = hal::spi_mode::m3 });
 
     // Exercise
     expect(throws<hal::operation_not_supported>(
@@ -589,8 +589,8 @@ void spi_bus_manager_test()
     fake_bus bus;
     fake_pin chip_select;
     hal::spi_bus_manager manager(bus, single_context);
-    auto channel =
-      manager.acquire_channel(chip_select, { .clock_rate = 20 * MHz });
+    hal::spi_bus_channel channel(
+      manager, chip_select, { .clock_rate = 20 * MHz });
 
     // Exercise + Verify
     expect((10 * MHz) == channel.clock_rate());
@@ -615,7 +615,7 @@ void spi_bus_manager_test()
     fake_pin chip_select;
     fake_lock lock;
     hal::spi_bus_manager manager(bus, lock);
-    auto channel = manager.acquire_channel(chip_select);
+    hal::spi_bus_channel channel(manager, chip_select);
     std::array<hal::byte, 1> data{};
 
     // Exercise
@@ -639,8 +639,8 @@ void spi_bus_manager_test()
       fake_pin imu_select;
       fake_lock lock;
       hal::spi_bus_manager manager(bus, lock);
-      auto flash = manager.acquire_channel(flash_select);
-      auto imu = manager.acquire_channel(imu_select);
+      hal::spi_bus_channel flash(manager, flash_select);
+      hal::spi_bus_channel imu(manager, imu_select);
       flash.chip_select(true);
 
       // Exercise
@@ -661,7 +661,7 @@ void spi_bus_manager_test()
     fake_pin chip_select;
     fake_lock lock;
     hal::spi_bus_manager manager(bus, lock);
-    auto channel = manager.acquire_channel(chip_select);
+    hal::spi_bus_channel channel(manager, chip_select);
     std::array<hal::byte, 1> data{};
     bus.throw_on_transfer = true;
 
@@ -680,8 +680,8 @@ void spi_bus_manager_test()
                                  single_context);
     static_assert(
       std::is_same_v<decltype(manager), hal::spi_bus_manager<pinned_bus>>);
-    auto channel =
-      manager.acquire_channel(chip_select, { .clock_rate = 2 * MHz });
+    hal::spi_bus_channel channel(
+      manager, chip_select, { .clock_rate = 2 * MHz });
 
     // Exercise
     channel.chip_select(true);
@@ -699,7 +699,7 @@ void spi_bus_manager_test()
     fake_pin chip_select;
     fake_lock lock;
     hal::spi_bus_manager manager([&log] { return pinned_bus(log); }, lock);
-    auto channel = manager.acquire_channel(chip_select);
+    hal::spi_bus_channel channel(manager, chip_select);
 
     // Exercise
     channel.chip_select(true);
@@ -711,18 +711,13 @@ void spi_bus_manager_test()
     expect(not lock.locked);
   };
 
-  "every manager hands out the same channel type"_test = []() {
+  "a manager that refers to its bus has the default type"_test = []() {
     // Setup
-    std::vector<hal::spi_settings> log;
     fake_bus bus;
-    hal::spi_bus_manager referring(bus, single_context);
-    hal::spi_bus_manager owning([&log] { return pinned_bus(log); },
-                                single_context);
+    hal::spi_bus_manager manager(bus, single_context);
 
     // Verify
-    static_assert(std::is_same_v<decltype(referring), hal::spi_bus_manager<>>);
-    static_assert(
-      std::is_same_v<decltype(referring)::channel, decltype(owning)::channel>);
+    static_assert(std::is_same_v<decltype(manager), hal::spi_bus_manager<>>);
     expect(true);
   };
 }
