@@ -339,7 +339,8 @@ public:
    *
    * Blocks the calling context until it is full. The samples are all taken
    * after the call starts. Two calls in a row leave a gap between them; use
-   * `read_blocks()` to avoid that.
+   * `read_blocks()` to avoid that. To measure the gap, time one call with a
+   * `hal::steady_clock`, and subtract `p_samples.size() - 1` sample periods.
    *
    * @param p_samples - where the samples go. Returns right away if it's empty.
    * @throws hal::io_error - if the hardware lost a sample
@@ -536,7 +537,8 @@ public:
    *
    * Blocks the calling context until the last sample is on the output. Two
    * calls in a row leave a gap between them; use `write_blocks()` to avoid
-   * that.
+   * that. To measure the gap, time one call with a `hal::steady_clock`, and
+   * subtract `p_samples.size() - 1` sample periods.
    *
    * @param p_samples - the levels to output. Returns right away if it's empty.
    * @throws hal::io_error - if the hardware didn't get a sample in time
