@@ -112,20 +112,30 @@ void dac16_test() noexcept
 class test_stream_adc16 final : public hal::stream_adc16
 {
 private:
-  hal::hertz driver_rate(std::optional<hal::hertz> p_rate) override
+  static constexpr hal::u32 clock = 1'000'000;
+
+  void driver_rate(hal::hertz p_rate) override
   {
-    constexpr hal::u32 clock = 1'000'000;
-    if (p_rate) {
-      m_divider = clock / p_rate->numerical_value_in(hal::hertz::unit);
-    }
+    m_divider = clock / p_rate.numerical_value_in(hal::hertz::unit);
+  }
+
+  hal::hertz driver_rate() override
+  {
     return (clock / m_divider) * hal::hertz::unit;
   }
 
-  void driver_read(mem::scatter_span<hal::u16> p_samples) override
+  void driver_read_blocks(block_supplier& p_supplier) override
   {
-    for (auto& sample : p_samples) {
-      m_last++;
-      sample = m_last;
+    auto filling = p_supplier.next({});
+    auto upcoming = filling.empty() ? filling : p_supplier.next({});
+    while (not filling.empty()) {
+      for (auto& sample : filling) {
+        m_last++;
+        sample = m_last;
+      }
+      auto const next = p_supplier.next(filling);
+      filling = upcoming;
+      upcoming = upcoming.empty() ? upcoming : next;
     }
   }
 
@@ -143,27 +153,50 @@ void stream_adc16_test()
 
     // Exercise
     auto const initial = test.rate();
-    auto const reached = test.rate(44'100 * hal::hertz::unit);
+    test.rate(44'100 * hal::hertz::unit);
 
     // Verify
     expect((1'000 * hal::hertz::unit) == initial);
     // 1 MHz / 22
-    expect((45'454 * hal::hertz::unit) == reached);
-    expect(reached == test.rate());
+    expect((45'454 * hal::hertz::unit) == test.rate());
   };
 
-  "read() fills every chunk in order"_test = []() {
+  "read() fills one block"_test = []() {
     // Setup
     test_stream_adc16 test;
-    std::array<hal::u16, 2> first{};
-    std::array<hal::u16, 3> second{};
+    std::array<hal::u16, 3> samples{};
 
     // Exercise
-    test.read({ std::span(first), std::span(second) });
+    test.read(samples);
+    test.read({});
 
     // Verify
-    expect(first == std::array<hal::u16, 2>{ 1, 2 });
-    expect(second == std::array<hal::u16, 3>{ 3, 4, 5 });
+    expect(samples == std::array<hal::u16, 3>{ 1, 2, 3 });
+  };
+
+  "read_blocks() passes every block back, in order"_test = []() {
+    // Setup
+    test_stream_adc16 test;
+    std::array<std::array<hal::u16, 2>, 2> blocks{};
+    hal::usize given = 0;
+    std::vector<hal::u16> samples{};
+    std::vector<hal::usize> filled_sizes{};
+
+    // Exercise
+    test.read_blocks([&](std::span<hal::u16> p_filled) -> std::span<hal::u16> {
+      filled_sizes.push_back(p_filled.size());
+      samples.append_range(p_filled);
+      if (given == 3) {
+        return {};
+      }
+      auto const block = std::span(blocks[given % blocks.size()]);
+      given++;
+      return block;
+    });
+
+    // Verify
+    expect(samples == std::vector<hal::u16>{ 1, 2, 3, 4, 5, 6 });
+    expect(filled_sizes == std::vector<hal::usize>{ 0, 0, 2, 2, 2 });
   };
 }
 
@@ -171,20 +204,54 @@ void stream_adc16_test()
 class test_stream_dac16 final : public hal::stream_dac16
 {
 public:
-  std::vector<hal::u16> played{};
+  std::vector<hal::u16> written{};
 
 private:
-  hal::hertz driver_rate(std::optional<hal::hertz>) override
+  void driver_rate(hal::hertz) override
+  {
+  }
+
+  hal::hertz driver_rate() override
   {
     return 48'000 * hal::hertz::unit;
   }
 
-  void driver_write(mem::scatter_span<hal::u16 const> p_samples) override
+  void driver_write_blocks(block_supplier& p_supplier) override
   {
-    for (auto const sample : p_samples) {
-      played.push_back(sample);
+    auto writing = p_supplier.next({});
+    auto upcoming = writing.empty() ? writing : p_supplier.next({});
+    while (not writing.empty()) {
+      written.append_range(writing);
+      auto const next = p_supplier.next(writing);
+      writing = upcoming;
+      upcoming = upcoming.empty() ? upcoming : next;
     }
   }
+};
+
+/// Gives the same two blocks once each, and counts the ones it gets back
+class test_supplier final : public hal::stream_dac16::block_supplier
+{
+public:
+  std::span<hal::u16 const> next(std::span<hal::u16 const> p_finished) override
+  {
+    if (not p_finished.empty()) {
+      finished++;
+    }
+    if (m_given == m_blocks.size()) {
+      return {};
+    }
+    auto const& block = m_blocks[m_given];
+    m_given++;
+    return block;
+  }
+
+  int finished = 0;
+
+private:
+  std::array<std::array<hal::u16, 2>, 2> m_blocks{ { { 0, 0x8000 },
+                                                     { 0xFFFF, 0x8000 } } };
+  hal::usize m_given = 0;
 };
 
 void stream_dac16_test()
@@ -196,24 +263,50 @@ void stream_dac16_test()
     test_stream_dac16 test;
 
     // Exercise
-    auto const reached = test.rate(44'100 * hal::hertz::unit);
+    test.rate(44'100 * hal::hertz::unit);
 
     // Verify
-    expect((48'000 * hal::hertz::unit) == reached);
     expect((48'000 * hal::hertz::unit) == test.rate());
   };
 
-  "write() plays every chunk in order"_test = []() {
+  "write() outputs one block"_test = []() {
     // Setup
     test_stream_dac16 test;
-    std::array<hal::u16, 2> const first{ 0, 0x8000 };
-    std::array<hal::u16, 1> const second{ 0xFFFF };
+    std::array<hal::u16, 3> const samples{ 0, 0x8000, 0xFFFF };
 
     // Exercise
-    test.write({ std::span(first), std::span(second) });
+    test.write(samples);
+    test.write({});
 
     // Verify
-    expect(test.played == std::vector<hal::u16>{ 0, 0x8000, 0xFFFF });
+    expect(test.written == std::vector<hal::u16>{ 0, 0x8000, 0xFFFF });
+  };
+
+  "write_blocks() takes a supplier object"_test = []() {
+    // Setup
+    test_stream_dac16 test;
+    test_supplier supplier;
+
+    // Exercise
+    test.write_blocks(supplier);
+
+    // Verify
+    expect(test.written == std::vector<hal::u16>{ 0, 0x8000, 0xFFFF, 0x8000 });
+    expect(that % 2 == supplier.finished);
+  };
+
+  "write_blocks() passes a lambda's exception through"_test = []() {
+    // Setup
+    test_stream_dac16 test;
+
+    // Exercise
+    // Verify
+    expect(throws<hal::not_connected>([&test]() {
+      test.write_blocks(
+        [&test](std::span<hal::u16 const>) -> std::span<hal::u16 const> {
+          throw hal::not_connected(&test);
+        });
+    }));
   };
 }
 }  // namespace

@@ -16,8 +16,7 @@ export module hal:analog;
 
 import std;
 
-export import scatter_span;
-
+import :functional;
 import :units;
 
 namespace hal::inline v5 {
@@ -177,40 +176,100 @@ private:
 // more unused interfaces.
 
 /**
- * @brief Samples an analog signal at a steady rate, filling a whole buffer
+ * @brief Samples an analog signal at a steady rate, filling whole blocks
  *
  * Use this when the time between samples matters, such as for recording audio,
- * filtering, or measuring a signal's frequency. For a single reading at a
- * time, use `hal::adc16`.
+ * filtering, or adding up the current a battery supplies. For a single reading
+ * at a time, use `hal::adc16`.
  *
- * Implementations usually have a timer start each conversion and DMA store the
- * results, so the calling context sleeps on its waiter while the buffer fills.
+ * Each sample is 0 at Vss (negative reference) and 65,535 at Vcc (positive
+ * reference), upscaled the same way as `hal::adc16::read()`.
+ *
+ * `read()` fills one block. `read_blocks()` fills one after another with no
+ * gap between them, for as long as it's given more:
  *
  * ```cpp
  * using namespace mp_units::si::unit_symbols;
  *
- * std::array<hal::u16, 512> samples{};
- * auto const actual_rate = microphone.rate(16 * kHz);
- * microphone.read({ std::span(samples) });
- * // samples[n] was taken n / actual_rate seconds after samples[0]
+ * std::array<std::array<hal::u16, 512>, 2> blocks{};
+ * hal::usize index = 0;
+ *
+ * sensor.rate(10 * kHz);
+ * sensor.read_blocks([&](std::span<hal::u16> p_filled) -> std::span<hal::u16> {
+ *   process(p_filled);  // empty for the first two calls
+ *   if (finished) {
+ *     return {};
+ *   }
+ *   index = (index + 1) % 2;
+ *   return blocks[index];
+ * });
  * ```
+ *
+ * # Threads
+ *
+ * A stream object isn't thread safe. Calling any of its functions while another
+ * thread is using it is undefined behavior.
+ *
+ * # Requirements for implementations
+ *
+ * 1. The constructor takes the starting rate. After that, `rate(hertz)` picks
+ *    the closest rate the hardware can make.
+ * 2. Get two blocks from the supplier before starting. If the first is empty,
+ *    do nothing. If the second is empty, the first is the only one.
+ * 3. Store the upcoming block. When a block is full, the interrupt that
+ *    reports it starts the upcoming one right away, and then wakes the calling
+ *    context to ask for the block after that.
+ * 4. Call the supplier only from the calling context, never from an
+ *    interrupt.
+ * 5. Pass every full block back once, in order.
+ * 6. If there is no upcoming block when one is full, stop. If the supplier
+ *    then returns a block, it was late: throw `hal::io_error`. If it returns an
+ *    empty one, the stream ended as planned.
+ * 7. Throw `hal::device_or_resource_busy` if `rate(hertz)` or another read is
+ *    called during a stream, which the supplier can do.
  */
 export class stream_adc16
 {
 public:
+  /// Takes the blocks that are full, and gives the ones to fill next
+  class block_supplier
+  {
+  public:
+    /**
+     * @brief Take a full block, and give the next one to fill
+     *
+     * Runs in the context that called `read_blocks()`, so it may block and it
+     * may throw. The upcoming block fills in the meantime, so this has that
+     * long to return.
+     *
+     * @param p_filled - the oldest block that is full. It is the caller's
+     * again. Empty for the first two calls, when no block is full yet.
+     * @return std::span<u16> - the block to fill after the upcoming one. It
+     * must stay valid until it is passed back, or until `read_blocks()` ends.
+     * Return an empty block to end the stream. The blocks given before that
+     * are still filled and passed back, and what those calls return is
+     * ignored.
+     */
+    virtual std::span<u16> next(std::span<u16> p_filled) = 0;
+
+  protected:
+    ~block_supplier() = default;
+  };
+
   /**
    * @brief Set how many samples to take per second
    *
-   * Stays in effect for every `read()` until it is changed.
+   * The hardware may not be able to make `p_rate` exactly, so it runs at the
+   * closest rate it can. `rate()` reports what it made. An implementation with
+   * a fixed rate ignores this.
    *
-   * @param p_rate - the rate to sample at. The hardware may not be able to
-   * make it exactly, so it runs at the closest rate it can.
-   * @return hertz - the rate the hardware samples at, rounded to a whole
-   * number of hertz. An implementation with a fixed rate returns that.
+   * @param p_rate - the rate to sample at
+   * @throws hal::device_or_resource_busy - if the supplier calls this during a
+   * stream. End the stream first.
    */
-  hertz rate(hertz p_rate)
+  void rate(hertz p_rate)
   {
-    return driver_rate(p_rate);
+    driver_rate(p_rate);
   }
 
   /**
@@ -221,69 +280,194 @@ public:
    */
   [[nodiscard]] hertz rate()
   {
-    return driver_rate(std::nullopt);
+    return driver_rate();
   }
 
   /**
-   * @brief Fill a buffer with evenly spaced samples
+   * @brief Fill blocks one after another, with no gap between them
    *
-   * Blocks the calling context until the buffer is full. The samples are all
-   * taken after the call starts. They are evenly spaced across the whole
-   * scatter span, including from one chunk to the next. There is no fixed
-   * spacing between the last sample of one call and the first of the next.
+   * Blocks the calling context until the stream ends. Samples are evenly
+   * spaced, including from one block to the next.
    *
-   * @param p_samples - where the samples go. Each is 0 at Vss (negative
-   * reference) and 65,535 at Vcc (positive reference), upscaled the same way
-   * as `hal::adc16::read()`. Returns right away if it's empty.
-   * @throws hal::io_error - if the hardware lost a sample, so the ones after it
-   * would be shifted in time. The contents of the buffer are unspecified.
+   * @param p_supplier - takes the full blocks and gives the ones to fill. Only
+   * used during the call.
+   * @throws hal::io_error - if the supplier was too late with a block, or the
+   * hardware lost a sample. The contents of the blocks that weren't passed
+   * back are unspecified.
+   * @throws hal::device_or_resource_busy - if the supplier calls this during a
+   * stream
    */
-  void read(mem::scatter_span<u16> p_samples)
+  void read_blocks(block_supplier& p_supplier)
   {
-    driver_read(p_samples);
+    driver_read_blocks(p_supplier);
+  }
+
+  /**
+   * @brief Fill blocks one after another, with a lambda as the supplier
+   *
+   * @param p_next - called like `block_supplier::next()`. Exceptions it throws
+   * end the stream and pass through.
+   * @throws hal::io_error - as for the other `read_blocks()`
+   * @throws hal::device_or_resource_busy - as for the other `read_blocks()`
+   */
+  template<callable<std::span<u16>(std::span<u16>)> Next>
+  void read_blocks(Next&& p_next)
+  {
+    class lambda_supplier final : public block_supplier
+    {
+    public:
+      explicit lambda_supplier(std::remove_reference_t<Next>& p_next)
+        : m_next(&p_next)
+      {
+      }
+
+      std::span<u16> next(std::span<u16> p_filled) override
+      {
+        return (*m_next)(p_filled);
+      }
+
+    private:
+      std::remove_reference_t<Next>* m_next;
+    };
+
+    lambda_supplier supplier(p_next);
+    driver_read_blocks(supplier);
+  }
+
+  /**
+   * @brief Fill one block
+   *
+   * Blocks the calling context until it is full. The samples are all taken
+   * after the call starts. Two calls in a row leave a gap between them; use
+   * `read_blocks()` to avoid that.
+   *
+   * @param p_samples - where the samples go. Returns right away if it's empty.
+   * @throws hal::io_error - if the hardware lost a sample
+   */
+  void read(std::span<u16> p_samples)
+  {
+    read_blocks([&p_samples](std::span<u16>) {
+      return std::exchange(p_samples, std::span<u16>{});
+    });
   }
 
 protected:
   ~stream_adc16() = default;
 
 private:
-  /// Set the rate if `p_rate` has one, and return the rate in effect
-  virtual hertz driver_rate(std::optional<hertz> p_rate) = 0;
-  virtual void driver_read(mem::scatter_span<u16> p_samples) = 0;
+  virtual void driver_rate(hertz p_rate) = 0;
+  virtual hertz driver_rate() = 0;
+  virtual void driver_read_blocks(block_supplier& p_supplier) = 0;
 };
 
 /**
- * @brief Plays a whole buffer of voltage levels at a steady rate
+ * @brief Outputs whole blocks of voltage levels at a steady rate
  *
  * Use this for audio and other waveforms. To set one voltage and leave it, use
  * `hal::dac16`.
  *
- * Implementations usually have a timer pace the output and DMA supply the
- * levels, so the calling context sleeps on its waiter while the buffer plays.
+ * Each sample is 0 for Vss (negative reference) and 65,535 for Vcc (positive
+ * reference). A DAC with fewer than 16 bits uses the most significant bits. For
+ * signed samples, as in 16-bit WAV files, add 32,768 to each first.
+ *
+ * `write()` outputs one block. `write_blocks()` outputs one after another with
+ * no gap between them, for as long as it's given more:
  *
  * ```cpp
- * using namespace mp_units::si::unit_symbols;
+ * std::array<std::array<hal::u16, 1152>, 2> blocks{};
+ * hal::usize index = 0;
  *
- * speaker.rate(48 * kHz);
- * speaker.write({ std::span(samples) });
+ * speaker.rate(song.rate());
+ * speaker.write_blocks(
+ *   [&](std::span<hal::u16 const>) -> std::span<hal::u16 const> {
+ *     if (song.finished()) {
+ *       return {};
+ *     }
+ *     index = (index + 1) % 2;
+ *     song.decode(blocks[index]);
+ *     return blocks[index];
+ *   });
  * ```
+ *
+ * # The output holds its last level
+ *
+ * When a stream ends, for whatever reason, the output stays at the last level
+ * that was written. The driver can't choose a better one, because the safe
+ * level depends on what is connected: the middle is silence for audio, but
+ * half power for a heater.
+ *
+ * A level that stays high can damage some loads. For example, it can overheat a
+ * speaker with no blocking capacitor, or a motor coil. So finish a stream at a
+ * level that is safe to hold, and go to one after catching an exception. If a
+ * program that hangs could cause harm, use a watchdog and a hardware cutoff
+ * too, such as an amplifier's mute pin.
+ *
+ * # Threads
+ *
+ * A stream object isn't thread safe. Calling any of its functions while another
+ * thread is using it is undefined behavior.
+ *
+ * # Requirements for implementations
+ *
+ * 1. The constructor takes the starting rate. After that, `rate(hertz)` picks
+ *    the closest rate the hardware can make.
+ * 2. Get two blocks from the supplier before starting. If the first is empty,
+ *    do nothing. If the second is empty, the first is the only one.
+ * 3. Store the upcoming block. When a block is finished, the interrupt that
+ *    reports it starts the upcoming one right away, and then wakes the calling
+ *    context to ask for the block after that.
+ * 4. Call the supplier only from the calling context, never from an
+ *    interrupt.
+ * 5. Pass every finished block back once, in order.
+ * 6. If there is no upcoming block when one is finished, stop. If the supplier
+ *    then returns a block, it was late: throw `hal::io_error`. If it returns an
+ *    empty one, the stream ended as planned.
+ * 7. Throw `hal::device_or_resource_busy` if `rate(hertz)` or another write is
+ *    called during a stream, which the supplier can do.
+ * 8. Hold the last level whenever the stream stops, and never repeat a block.
  */
 export class stream_dac16
 {
 public:
+  /// Takes back the blocks that are finished, and gives the ones to output next
+  class block_supplier
+  {
+  public:
+    /**
+     * @brief Take back a finished block, and give the next one to output
+     *
+     * Runs in the context that called `write_blocks()`, so it may block and it
+     * may throw. The upcoming block is output in the meantime, so this has
+     * that long to return.
+     *
+     * @param p_finished - the oldest block that is finished. It can be changed
+     * again. Empty for the first two calls, when no block is finished yet.
+     * @return std::span<u16 const> - the block to output after the upcoming
+     * one. It must stay valid and unchanged until it is passed back, or until
+     * `write_blocks()` ends. Return an empty block to end the stream. The
+     * blocks given before that are still output and passed back, and what
+     * those calls return is ignored.
+     */
+    virtual std::span<u16 const> next(std::span<u16 const> p_finished) = 0;
+
+  protected:
+    ~block_supplier() = default;
+  };
+
   /**
    * @brief Set how many samples to output per second
    *
-   * Stays in effect for every `write()` until it is changed.
+   * The hardware may not be able to make `p_rate` exactly, so it runs at the
+   * closest rate it can. `rate()` reports what it made. An implementation with
+   * a fixed rate ignores this.
    *
-   * @param p_rate - the rate to play samples at. The hardware may not be able
-   * to make it exactly, so it runs at the closest rate it can.
-   * @return hertz - the rate the hardware runs at, rounded to a whole number
-   * of hertz. An implementation with a fixed rate returns that.
+   * @param p_rate - the rate to output samples at
+   * @throws hal::device_or_resource_busy - if the supplier calls this during a
+   * stream. End the stream first.
    */
-  hertz rate(hertz p_rate)
+  void rate(hertz p_rate)
   {
-    return driver_rate(p_rate);
+    driver_rate(p_rate);
   }
 
   /**
@@ -294,34 +478,82 @@ public:
    */
   [[nodiscard]] hertz rate()
   {
-    return driver_rate(std::nullopt);
+    return driver_rate();
   }
 
   /**
-   * @brief Output each sample in order, one per period of the rate
+   * @brief Output blocks one after another, with no gap between them
    *
-   * Blocks the calling context until the last sample is on the output. The
-   * output holds that level until the next call. Samples are evenly spaced
-   * across the whole scatter span, including from one chunk to the next.
+   * Blocks the calling context until the last sample is on the output. Samples
+   * are evenly spaced, including from one block to the next.
    *
-   * @param p_samples - the levels to output. 0 is Vss (negative reference) and
-   * 65,535 is Vcc (positive reference). A DAC with fewer than 16 bits uses the
-   * most significant bits. For signed samples, as in 16-bit WAV files, add
-   * 32,768 to each first. Returns right away if it's empty.
-   * @throws hal::io_error - if the hardware didn't get a sample in time, so the
-   * ones after it were late
+   * @param p_supplier - gives the blocks to output, and takes them back. Only
+   * used during the call.
+   * @throws hal::io_error - if the supplier was too late with a block, or the
+   * hardware didn't get a sample in time. The output holds its last level.
+   * @throws hal::device_or_resource_busy - if the supplier calls this during a
+   * stream
    */
-  void write(mem::scatter_span<u16 const> p_samples)
+  void write_blocks(block_supplier& p_supplier)
   {
-    driver_write(p_samples);
+    driver_write_blocks(p_supplier);
+  }
+
+  /**
+   * @brief Output blocks one after another, with a lambda as the supplier
+   *
+   * @param p_next - called like `block_supplier::next()`. Exceptions it throws
+   * end the stream and pass through.
+   * @throws hal::io_error - as for the other `write_blocks()`
+   * @throws hal::device_or_resource_busy - as for the other `write_blocks()`
+   */
+  template<callable<std::span<u16 const>(std::span<u16 const>)> Next>
+  void write_blocks(Next&& p_next)
+  {
+    class lambda_supplier final : public block_supplier
+    {
+    public:
+      explicit lambda_supplier(std::remove_reference_t<Next>& p_next)
+        : m_next(&p_next)
+      {
+      }
+
+      std::span<u16 const> next(std::span<u16 const> p_finished) override
+      {
+        return (*m_next)(p_finished);
+      }
+
+    private:
+      std::remove_reference_t<Next>* m_next;
+    };
+
+    lambda_supplier supplier(p_next);
+    driver_write_blocks(supplier);
+  }
+
+  /**
+   * @brief Output one block
+   *
+   * Blocks the calling context until the last sample is on the output. Two
+   * calls in a row leave a gap between them; use `write_blocks()` to avoid
+   * that.
+   *
+   * @param p_samples - the levels to output. Returns right away if it's empty.
+   * @throws hal::io_error - if the hardware didn't get a sample in time
+   */
+  void write(std::span<u16 const> p_samples)
+  {
+    write_blocks([&p_samples](std::span<u16 const>) {
+      return std::exchange(p_samples, std::span<u16 const>{});
+    });
   }
 
 protected:
   ~stream_dac16() = default;
 
 private:
-  /// Set the rate if `p_rate` has one, and return the rate in effect
-  virtual hertz driver_rate(std::optional<hertz> p_rate) = 0;
-  virtual void driver_write(mem::scatter_span<u16 const> p_samples) = 0;
+  virtual void driver_rate(hertz p_rate) = 0;
+  virtual hertz driver_rate() = 0;
+  virtual void driver_write_blocks(block_supplier& p_supplier) = 0;
 };
 }  // namespace hal::inline v5
