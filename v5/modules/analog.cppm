@@ -182,15 +182,28 @@ private:
  * filtering, or adding up the current a battery supplies. For a single reading
  * at a time, use `hal::adc16`.
  *
+ * # Samples
+ *
  * Each sample goes from 0 at Vss (negative reference) to 65,535 at Vcc
  * (positive reference). An ADC with fewer than 16 bits puts its result in the
- * most significant bits, and the bits below it can hold anything. For example,
- * a sample from a 12-bit ADC at Vcc is between 0xFFF0 and 0xFFFF. Many ADCs can
+ * most significant bits, and the bits below it can hold anything. Many ADCs can
  * do this in hardware, so the samples need no work from the CPU. They can go
  * straight to a `hal::stream_dac16`, which uses the same format.
  *
+ * This interface is for ADCs of 8 to 16 bits, so the highest sample an ADC can
+ * give is always at least 0xFF00, which is within 0.4% of 65,535. For a 12-bit
+ * ADC, it is at least 0xFFF0.
+ *
+ * Real signals often stop short of both ends, because of noise and the ADC's
+ * own error. If an application has to reach exactly 0% or 100%, as a throttle
+ * does, treat samples near each end as if they were at the end. Choose a margin
+ * that suits the signal, and make it more than 0.4%. Don't do this when
+ * measuring, such as when adding up a current, because it adds an error.
+ *
  * The same voltage can read slightly differently through `hal::adc16`, which
  * fills in the lower bits. The difference is less than one step of the ADC.
+ *
+ * # Blocks
  *
  * `read()` fills one block. `read_blocks()` fills one after another with no
  * gap between them, for as long as it's given more:
@@ -236,6 +249,7 @@ private:
  *    called during a stream, which the supplier can do.
  * 8. Have the hardware put each result in the most significant bits if it can.
  *    Shift each sample only if it can't, and leave the bits below as they are.
+ * 9. Only offer resolutions of 8 to 16 bits.
  */
 export class stream_adc16
 {
