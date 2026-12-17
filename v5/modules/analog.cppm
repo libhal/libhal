@@ -182,8 +182,15 @@ private:
  * filtering, or adding up the current a battery supplies. For a single reading
  * at a time, use `hal::adc16`.
  *
- * Each sample is 0 at Vss (negative reference) and 65,535 at Vcc (positive
- * reference), upscaled the same way as `hal::adc16::read()`.
+ * Each sample goes from 0 at Vss (negative reference) to 65,535 at Vcc
+ * (positive reference). An ADC with fewer than 16 bits puts its result in the
+ * most significant bits, and the bits below it can hold anything. For example,
+ * a sample from a 12-bit ADC at Vcc is between 0xFFF0 and 0xFFFF. Many ADCs can
+ * do this in hardware, so the samples need no work from the CPU. They can go
+ * straight to a `hal::stream_dac16`, which uses the same format.
+ *
+ * The same voltage can read slightly differently through `hal::adc16`, which
+ * fills in the lower bits. The difference is less than one step of the ADC.
  *
  * `read()` fills one block. `read_blocks()` fills one after another with no
  * gap between them, for as long as it's given more:
@@ -227,6 +234,8 @@ private:
  *    empty one, the stream ended as planned.
  * 7. Throw `hal::device_or_resource_busy` if `rate(hertz)` or another read is
  *    called during a stream, which the supplier can do.
+ * 8. Have the hardware put each result in the most significant bits if it can.
+ *    Shift each sample only if it can't, and leave the bits below as they are.
  */
 export class stream_adc16
 {
