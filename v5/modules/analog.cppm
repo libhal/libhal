@@ -14,6 +14,10 @@
 
 export module hal:analog;
 
+import std;
+
+export import scatter_span;
+
 import :units;
 
 namespace hal::inline v5 {
@@ -171,4 +175,153 @@ private:
 // NOTE: If a dac24, for dac precisions between 17 and 24, is desired by
 // developers, we can add that interface in. Not adding it now as to not add
 // more unused interfaces.
+
+/**
+ * @brief Samples an analog signal at a steady rate, filling a whole buffer
+ *
+ * Use this when the time between samples matters, such as for recording audio,
+ * filtering, or measuring a signal's frequency. For a single reading at a
+ * time, use `hal::adc16`.
+ *
+ * Implementations usually have a timer start each conversion and DMA store the
+ * results, so the calling context sleeps on its waiter while the buffer fills.
+ *
+ * ```cpp
+ * using namespace mp_units::si::unit_symbols;
+ *
+ * std::array<hal::u16, 512> samples{};
+ * auto const actual_rate = microphone.rate(16 * kHz);
+ * microphone.read({ std::span(samples) });
+ * // samples[n] was taken n / actual_rate seconds after samples[0]
+ * ```
+ */
+export class stream_adc16
+{
+public:
+  /**
+   * @brief Set how many samples to take per second
+   *
+   * Stays in effect for every `read()` until it is changed.
+   *
+   * @param p_rate - the rate to sample at. The hardware may not be able to
+   * make it exactly, so it runs at the closest rate it can.
+   * @return hertz - the rate the hardware samples at, rounded to a whole
+   * number of hertz. An implementation with a fixed rate returns that.
+   */
+  hertz rate(hertz p_rate)
+  {
+    return driver_rate(p_rate);
+  }
+
+  /**
+   * @brief How many samples are taken per second
+   *
+   * @return hertz - the rate the hardware samples at, rounded to a whole
+   * number of hertz
+   */
+  [[nodiscard]] hertz rate()
+  {
+    return driver_rate(std::nullopt);
+  }
+
+  /**
+   * @brief Fill a buffer with evenly spaced samples
+   *
+   * Blocks the calling context until the buffer is full. The samples are all
+   * taken after the call starts. They are evenly spaced across the whole
+   * scatter span, including from one chunk to the next. There is no fixed
+   * spacing between the last sample of one call and the first of the next.
+   *
+   * @param p_samples - where the samples go. Each is 0 at Vss (negative
+   * reference) and 65,535 at Vcc (positive reference), upscaled the same way
+   * as `hal::adc16::read()`. Returns right away if it's empty.
+   * @throws hal::io_error - if the hardware lost a sample, so the ones after it
+   * would be shifted in time. The contents of the buffer are unspecified.
+   */
+  void read(mem::scatter_span<u16> p_samples)
+  {
+    driver_read(p_samples);
+  }
+
+protected:
+  ~stream_adc16() = default;
+
+private:
+  /// Set the rate if `p_rate` has one, and return the rate in effect
+  virtual hertz driver_rate(std::optional<hertz> p_rate) = 0;
+  virtual void driver_read(mem::scatter_span<u16> p_samples) = 0;
+};
+
+/**
+ * @brief Plays a whole buffer of voltage levels at a steady rate
+ *
+ * Use this for audio and other waveforms. To set one voltage and leave it, use
+ * `hal::dac16`.
+ *
+ * Implementations usually have a timer pace the output and DMA supply the
+ * levels, so the calling context sleeps on its waiter while the buffer plays.
+ *
+ * ```cpp
+ * using namespace mp_units::si::unit_symbols;
+ *
+ * speaker.rate(48 * kHz);
+ * speaker.write({ std::span(samples) });
+ * ```
+ */
+export class stream_dac16
+{
+public:
+  /**
+   * @brief Set how many samples to output per second
+   *
+   * Stays in effect for every `write()` until it is changed.
+   *
+   * @param p_rate - the rate to play samples at. The hardware may not be able
+   * to make it exactly, so it runs at the closest rate it can.
+   * @return hertz - the rate the hardware runs at, rounded to a whole number
+   * of hertz. An implementation with a fixed rate returns that.
+   */
+  hertz rate(hertz p_rate)
+  {
+    return driver_rate(p_rate);
+  }
+
+  /**
+   * @brief How many samples are output per second
+   *
+   * @return hertz - the rate the hardware runs at, rounded to a whole number
+   * of hertz
+   */
+  [[nodiscard]] hertz rate()
+  {
+    return driver_rate(std::nullopt);
+  }
+
+  /**
+   * @brief Output each sample in order, one per period of the rate
+   *
+   * Blocks the calling context until the last sample is on the output. The
+   * output holds that level until the next call. Samples are evenly spaced
+   * across the whole scatter span, including from one chunk to the next.
+   *
+   * @param p_samples - the levels to output. 0 is Vss (negative reference) and
+   * 65,535 is Vcc (positive reference). A DAC with fewer than 16 bits uses the
+   * most significant bits. For signed samples, as in 16-bit WAV files, add
+   * 32,768 to each first. Returns right away if it's empty.
+   * @throws hal::io_error - if the hardware didn't get a sample in time, so the
+   * ones after it were late
+   */
+  void write(mem::scatter_span<u16 const> p_samples)
+  {
+    driver_write(p_samples);
+  }
+
+protected:
+  ~stream_dac16() = default;
+
+private:
+  /// Set the rate if `p_rate` has one, and return the rate in effect
+  virtual hertz driver_rate(std::optional<hertz> p_rate) = 0;
+  virtual void driver_write(mem::scatter_span<u16 const> p_samples) = 0;
+};
 }  // namespace hal::inline v5
