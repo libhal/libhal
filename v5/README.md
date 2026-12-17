@@ -55,8 +55,8 @@ libhal v5 addresses major design concerns from v4. Interfaces stay synchronous, 
   - (more to be determined)
 - Move the following v5 interfaces into v4:
   - `hal::spi_channel`
-  - `adc16`, `adc24`, `adc32`
-  - `dac8`, `dac16`
+  - `adc16`, `adc24`, `stream_adc16`
+  - `dac16`, `stream_dac16`
   - `pwm_group_frequency`
   - `pwm_duty_cycle16`
   - Extended CAN interfaces (not `hal::can`)
