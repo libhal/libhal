@@ -178,27 +178,26 @@ private:
 /**
  * @brief Samples an analog signal at a steady rate, filling whole blocks
  *
- * Use this when the time between samples matters, such as for recording audio,
- * filtering, or adding up the current a battery supplies. For a single reading
- * at a time, use `hal::adc16`.
+ * Use this when time between samples matters, such as for recording audio,
+ * filtering, or measuring current over time precisely. For one or a few
+ * readings at a time, use `hal::adc16`.
  *
  * # Samples
  *
  * Each sample goes from 0 at Vss (negative reference) to 65,535 at Vcc
- * (positive reference). An ADC with fewer than 16 bits puts its result in the
- * most significant bits, and the bits below it can hold anything. Many ADCs can
- * do this in hardware, so the samples need no work from the CPU. They can go
- * straight to a `hal::stream_dac16`, which uses the same format.
+ * (positive reference). Samples from an ADC with fewer than 16 bits are left
+ * justified: the result is in the most significant bits of the `u16`, and the
+ * bits below it can hold anything. Many ADCs can do this in hardware, so the
+ * samples need no work from the CPU.
+ *
+ * The samples can go straight to a `hal::stream_dac16` running at the same
+ * rate, even if it has a different number of bits. Both put the most
+ * significant bits first, so nothing has to be converted. The output is only as
+ * precise as the one with fewer bits.
  *
  * This interface is for ADCs of 8 to 16 bits, so the highest sample an ADC can
  * give is always at least 0xFF00, which is within 0.4% of 65,535. For a 12-bit
  * ADC, it is at least 0xFFF0.
- *
- * Real signals often stop short of both ends, because of noise and the ADC's
- * own error. If an application has to reach exactly 0% or 100%, as a throttle
- * does, treat samples near each end as if they were at the end. Choose a margin
- * that suits the signal, and make it more than 0.4%. Don't do this when
- * measuring, such as when adding up a current, because it adds an error.
  *
  * The same voltage can read slightly differently through `hal::adc16`, which
  * fills in the lower bits. The difference is less than one step of the ADC.
