@@ -161,6 +161,21 @@ export using micronewton_meters =
 /// `mp_units::delta<si::nano<si::kelvin>>(value)`, not `value * unit`.
 export using nanokelvin = quantity<si::nano<si::kelvin>, i64>;
 
+/**
+ * @brief 0 °C as a temperature reading: 273,150,000,000 nK
+ *
+ * Add it to a difference in degrees Celsius to get a reading:
+ *
+ * ```cpp
+ * constexpr hal::nanokelvin one_degree =
+ *   mp_units::delta<mp_units::si::degree_Celsius>(1);
+ * return hal::zero_celsius + (degrees * one_degree);
+ * ```
+ */
+export inline constexpr nanokelvin zero_celsius =
+  (si::ice_point + delta<si::degree_Celsius>(i64{ 0 }))
+    .quantity_from(si::absolute_zero);
+
 /// The number types a sensor reading converts to: integers round to the
 /// nearest step, floating point keeps the fraction
 export template<class Rep>
@@ -508,12 +523,9 @@ export template<sensor_conversion_rep Rep = i64>
 [[nodiscard]] constexpr quantity_point<si::degree_Celsius, si::ice_point, Rep>
 to_celsius(nanokelvin p_temperature)
 {
-  constexpr i64 nanokelvin_at_zero_celsius = 273'150'000'000;
-  return point<si::degree_Celsius>(
-    detail::rescale<Rep>(p_temperature.numerical_value_in(p_temperature.unit) -
-                           nanokelvin_at_zero_celsius,
-                         1,
-                         1'000'000'000));
+  auto const from_zero = p_temperature - zero_celsius;
+  return point<si::degree_Celsius>(detail::rescale<Rep>(
+    from_zero.numerical_value_in(from_zero.unit), 1, 1'000'000'000));
 }
 
 /**

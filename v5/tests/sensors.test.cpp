@@ -506,6 +506,20 @@ void temperature_sensor_test() noexcept
     expect(that % 298'158 == hal::to_millikelvin(warm).numerical_value_in(mK));
   };
 
+  "zero_celsius plus a Celsius difference is a reading"_test = [&]() {
+    // Setup
+    constexpr hal::nanokelvin one_degree = delta<si::degree_Celsius>(1);
+
+    // Exercise
+    auto const warm = hal::zero_celsius + (25 * one_degree);
+    auto const cold = hal::zero_celsius + (-40 * one_degree);
+
+    // Verify
+    expect(temperature(273'150'000'000) == hal::zero_celsius);
+    expect(temperature(298'150'000'000) == warm);
+    expect(temperature(233'150'000'000) == cold);
+  };
+
   "to_celsius() converts a reading to the Celsius scale"_test = [&]() {
     // Setup
     auto const freezing = temperature(273'150'000'000);
