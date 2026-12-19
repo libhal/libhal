@@ -167,8 +167,8 @@ export using nanokelvin = quantity<si::nano<si::kelvin>, i64>;
  * Add it to a difference in degrees Celsius to get a reading:
  *
  * ```cpp
- * constexpr hal::nanokelvin one_degree =
- *   mp_units::delta<mp_units::si::degree_Celsius>(1);
+ * using namespace mp_units::si::unit_symbols;
+ * constexpr hal::nanokelvin one_degree = mp_units::delta<deg_C>(1);
  * return hal::zero_celsius + (degrees * one_degree);
  * ```
  */

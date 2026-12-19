@@ -508,7 +508,7 @@ void temperature_sensor_test() noexcept
 
   "zero_celsius plus a Celsius difference is a reading"_test = [&]() {
     // Setup
-    constexpr hal::nanokelvin one_degree = delta<si::degree_Celsius>(1);
+    constexpr hal::nanokelvin one_degree = delta<deg_C>(1);
 
     // Exercise
     auto const warm = hal::zero_celsius + (25 * one_degree);
