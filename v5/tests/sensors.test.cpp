@@ -591,7 +591,7 @@ void pressure_sensor_test() noexcept
     expect(that % 101'326 ==
            hal::to_pascals(reading<hal::micropascals>(101'325'500'000))
              .numerical_value_in(Pa));
-    // A differential sensor's reading can be negative
+    // Offset error can make a reading near a vacuum negative
     expect(that % -3 == hal::to_pascals(reading<hal::micropascals>(-2'500'000))
                           .numerical_value_in(Pa));
     static_assert(std::same_as<decltype(hal::to_pascals(hal::micropascals{})),

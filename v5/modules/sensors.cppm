@@ -538,24 +538,33 @@ private:
 };
 
 /**
- * @brief A pressure sensor hardware abstraction interface
+ * @brief An absolute pressure sensor hardware abstraction interface
+ *
+ * Every reading is absolute pressure, measured from a vacuum. So code that
+ * takes a `pressure_sensor`, such as an altitude calculation, works with any of
+ * them. These sensors measure something else and must not implement this
+ * interface:
+ *
+ *    - Gauge sensors, which measure from the air around them
+ *    - Differential sensors, which measure between two ports
+ *    - Pirani and ionization vacuum gauges, whose readings depend on the gas
  *
  * Readings are whole micropascals in an i64: up to about ±9.2 × 10¹² pascals,
- * in 1 µPa steps. Air at sea level is about 101,325,000,000 µPa.
+ * in 1 µPa steps. Air at sea level is about 101,325,000,000 µPa. A sensor's
+ * offset error can make a reading near a vacuum slightly negative.
  * `hal::to_pascals()` and `hal::to_hectopascals()` convert a reading for
  * display. See `hal::current_sensor` for why to avoid dividing readings by
  * run-time values.
- *
- * A reading is absolute pressure, measured from a vacuum, unless the driver
- * documents another reference. A gauge sensor measures from the air around
- * it, and a differential sensor measures between its two ports. Their
- * readings can be negative.
  */
 export class pressure_sensor
 {
 public:
   /**
    * @brief Read the current pressure measured by the device
+   *
+   * This may wait for the device to finish a measurement. On common parts that
+   * takes from under a millisecond to about half a second. Each driver
+   * documents its longest wait.
    *
    * @return micropascals - the pressure, rounded to the nearest micropascal
    */
