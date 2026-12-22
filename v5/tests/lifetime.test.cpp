@@ -357,6 +357,13 @@ static_assert(sizeof(hal::ref<i2c>) == sizeof(void*));
 static_assert(sizeof(hal::static_ref<i2c>) == sizeof(void*));
 static_assert(std::is_trivially_copyable_v<hal::ref<i2c>>);
 static_assert(std::is_trivially_copyable_v<hal::static_ref<i2c>>);
+static_assert(std::is_trivially_copyable_v<hal::static_span<hal::byte>>);
+
+// Read only memory can't be viewed as writable
+static_assert(std::is_convertible_v<std::array<hal::byte, 4> const&,
+                                    hal::static_span<hal::byte const>>);
+static_assert(not std::is_convertible_v<std::array<hal::byte, 4> const&,
+                                        hal::static_span<hal::byte>>);
 
 void lifetime_test()
 {
@@ -446,6 +453,41 @@ void lifetime_test()
 
     // Verify
     expect(that % 5 == s.read());
+  };
+
+  "static_span views a static array of any size"_test = []() {
+    // Setup
+    auto view = [](hal::static_span<hal::byte> p_buffer) {
+      return p_buffer.get();
+    };
+    static std::array<hal::byte, 1> small{};
+    static std::array<hal::byte, 32> large{};
+
+    // Exercise
+    auto const small_view = view(small);
+    auto const large_view = view(large);
+
+    // Verify
+    expect(small.data() == small_view.data());
+    expect(that % 1U == small_view.size());
+    expect(large.data() == large_view.data());
+    expect(that % 32U == large_view.size());
+  };
+
+  "static_span of const views read only and writable arrays"_test = []() {
+    // Setup
+    static constexpr std::array<hal::byte, 3> table{ 1, 2, 3 };
+    static std::array<hal::byte, 2> buffer{};
+
+    // Exercise
+    hal::static_span<hal::byte const> const table_view = table;
+    hal::static_span<hal::byte const> const buffer_view = buffer;
+
+    // Verify
+    expect(table.data() == table_view.get().data());
+    expect(that % 3U == table_view.get().size());
+    expect(buffer.data() == buffer_view.get().data());
+    expect(that % 2U == buffer_view.get().size());
   };
 
   "no_bare_new_mixin still allows placement and allocator paths"_test = []() {

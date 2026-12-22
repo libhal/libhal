@@ -55,6 +55,32 @@ int static_ref_to_reusable_object()
   return r->read();
 }
 
+hal::usize take_buffer(hal::static_span<hal::byte> p_buffer)
+{
+  return p_buffer.get().size();
+}
+
+hal::usize static_span_of_local()
+{
+  std::array<hal::byte, 32> buffer{};  // forgot static
+  // expected-error@+1 {{is not a constant expression}}
+  return take_buffer(buffer);
+}
+
+hal::usize static_span_of_empty_array()
+{
+  static std::array<hal::byte, 0> buffer{};
+  // expected-error@+1 {{is not a constant expression}}
+  return take_buffer(buffer);
+}
+
+// The span is a parameter, so nothing shows that its memory is static.
+hal::usize static_span_from_span(std::span<hal::byte> p_buffer)
+{
+  // expected-error@+1 {{is not a constant expression}}
+  return take_buffer(p_buffer);
+}
+
 // emplace() takes the storage as a static_ref, so a local is rejected.
 int emplace_into_local_storage()
 {

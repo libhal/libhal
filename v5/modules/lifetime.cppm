@@ -26,6 +26,7 @@ import :functional;
  * Borrowing:
  *  static_ref<T>      proven static storage (consteval, member() of another
  *                     static_ref, or unsafe_assume_static())
+ *  static_span<T>     static_ref for an array, such as a driver's buffer
  *  ref<T>             borrow of a static, local, or owned object
  *
  * Owning:
@@ -357,6 +358,62 @@ private:
   }
 
   T* m_ptr;
+};
+
+// ---------------------------------------------------------------------------
+// static_span
+// ---------------------------------------------------------------------------
+
+/**
+ * @brief Non-owning view of an array with static storage duration
+ *
+ * Take one by value in a function that keeps a buffer for the rest of the
+ * program. Callers pass a static array of any size directly:
+ *
+ * ```cpp
+ * void setup_console(hal::static_span<hal::byte> p_receive_buffer);
+ *
+ * static std::array<hal::byte, 128> receive_buffer{};
+ * setup_console(receive_buffer);
+ * ```
+ *
+ * The constructor is consteval, so it is checked like `hal::static_ref`'s: a
+ * local array, heap memory, or a `std::span` made at runtime doesn't compile.
+ * Neither does an empty array, so a static_span always has at least one
+ * element.
+ *
+ * @tparam T - the element type. Use a const type for read only memory.
+ */
+export template<class T>
+class static_span
+{
+public:
+  /**
+   * @brief View all of a static array
+   *
+   * @param p_array - array with static storage duration and at least one
+   * element
+   */
+  template<class Array>
+    requires std::convertible_to<Array&, std::span<T>>
+  consteval static_span(Array& p_array)
+    : m_span(p_array)
+  {
+    if (m_span.empty()) {
+      // Never thrown at runtime. Reaching a throw in a consteval function is a
+      // compile error.
+      throw hal::argument_out_of_domain(nullptr);
+    }
+  }
+
+  /// @return std::span<T> - the array's elements
+  [[nodiscard]] constexpr std::span<T> get() const noexcept
+  {
+    return m_span;
+  }
+
+private:
+  std::span<T> m_span;
 };
 
 // ---------------------------------------------------------------------------
