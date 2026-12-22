@@ -214,9 +214,10 @@ export enum class serial_event : u8
   /// is implementation-defined, typically one or a few character times.
   idle = 1U << 0U,
 
-  /// At least half of `receive_buffer().size()` has been received since the
-  /// last event. Unread data is approaching the buffer's capacity: read soon
-  /// or it will be overwritten.
+  /// The receive buffer has filled to its middle or to its end, so another
+  /// half of it holds new data. Read soon, or unread data will be overwritten.
+  /// This is reported every time, even right after an `idle` event, so at most
+  /// half a buffer arrives between two events.
   high_water = 1U << 1U,
 
   // 1U << 2U is reserved for a future overrun flag.
@@ -288,16 +289,18 @@ protected:
  * Drivers whose hardware can signal these conditions via interrupt use it
  * directly. Drivers whose hardware cannot can still implement this interface
  * by taking a `hal::timed_interrupt` and running it in periodic mode to check
- * the receive cursor: if the cursor moved and has since stopped, report
- * `idle`; if at least half of the receive buffer has filled since the last
- * event, report `high_water`. The tick period sets the idle timeout and how
- * far the buffer can fill before it is noticed.
+ * `receive_count()`: if the count went up and has since stopped, report
+ * `idle`; if the buffer filled past its middle or its end since the last tick,
+ * report `high_water`. The tick period sets the idle timeout and how far the
+ * buffer can fill before it is noticed.
  *
  * Drivers must not invoke the callback once per received byte. The callback
- * is invoked when the RX line goes idle, or after at least half of the
- * receive buffer has filled since the last event. A driver may combine
- * conditions found in the same interrupt into one call, but does not have to.
- * If the application falls more than half a buffer behind, unread data is
+ * is invoked when the RX line goes idle, and each time the receive buffer
+ * fills to its middle or to its end. A driver must report every one of those
+ * halves. If it skipped one because an `idle` event came shortly before, almost
+ * a whole buffer of unread data could build up before the next event. A driver
+ * may combine conditions found in the same interrupt into one call, but does
+ * not have to. If the application falls a whole buffer behind, unread data is
  * overwritten without notice.
  *
  * Contract: at most ONE subscriber at a time. Subscribing while one is active
