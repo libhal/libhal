@@ -536,4 +536,38 @@ protected:
 private:
   virtual nanokelvin driver_read() = 0;
 };
+
+/**
+ * @brief A pressure sensor hardware abstraction interface
+ *
+ * Readings are whole micropascals in an i64: up to about ±9.2 × 10¹² pascals,
+ * in 1 µPa steps. Air at sea level is about 101,325,000,000 µPa.
+ * `hal::to_pascals()` and `hal::to_hectopascals()` convert a reading for
+ * display. See `hal::current_sensor` for why to avoid dividing readings by
+ * run-time values.
+ *
+ * A reading is absolute pressure, measured from a vacuum, unless the driver
+ * documents another reference. A gauge sensor measures from the air around
+ * it, and a differential sensor measures between its two ports. Their
+ * readings can be negative.
+ */
+export class pressure_sensor
+{
+public:
+  /**
+   * @brief Read the current pressure measured by the device
+   *
+   * @return micropascals - the pressure, rounded to the nearest micropascal
+   */
+  [[nodiscard]] micropascals read()
+  {
+    return driver_read();
+  }
+
+protected:
+  ~pressure_sensor() = default;
+
+private:
+  virtual micropascals driver_read() = 0;
+};
 }  // namespace hal::inline v5

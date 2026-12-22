@@ -550,6 +550,70 @@ void temperature_sensor_test() noexcept
   };
 }
 
+// =============================================================================
+// pressure_sensor
+// =============================================================================
+
+class test_pressure_sensor : public hal::pressure_sensor
+{
+public:
+  hal::micropascals returned_value = reading<hal::micropascals>(0);
+
+private:
+  hal::micropascals driver_read() override
+  {
+    return returned_value;
+  }
+};
+
+void pressure_sensor_test() noexcept
+{
+  using namespace boost::ut;
+
+  "pressure_sensor::read() returns value from driver"_test = [&]() {
+    // Setup
+    test_pressure_sensor test;
+    // One standard atmosphere
+    test.returned_value = reading<hal::micropascals>(101'325'000'000);
+
+    // Exercise
+    auto result = test.read();
+
+    // Verify
+    expect(reading<hal::micropascals>(101'325'000'000) == result);
+  };
+
+  "to_pascals() rounds to the nearest pascal"_test = [&]() {
+    // Exercise + Verify
+    expect(that % 101'325 ==
+           hal::to_pascals(reading<hal::micropascals>(101'325'499'999))
+             .numerical_value_in(Pa));
+    expect(that % 101'326 ==
+           hal::to_pascals(reading<hal::micropascals>(101'325'500'000))
+             .numerical_value_in(Pa));
+    // A differential sensor's reading can be negative
+    expect(that % -3 == hal::to_pascals(reading<hal::micropascals>(-2'500'000))
+                          .numerical_value_in(Pa));
+    static_assert(std::same_as<decltype(hal::to_pascals(hal::micropascals{})),
+                               quantity<si::pascal, hal::i64>>);
+  };
+
+  "to_hectopascals() converts a reading"_test = [&]() {
+    // Setup
+    // 1013.25 hPa
+    auto const sea_level = reading<hal::micropascals>(101'325'000'000);
+
+    // Exercise + Verify
+    expect(that % 1013 == hal::to_hectopascals(sea_level).numerical_value_in(
+                            si::hecto<si::pascal>));
+    expect(that %
+             std::abs(hal::to_hectopascals<float>(sea_level).numerical_value_in(
+                        si::hecto<si::pascal>) -
+                      1013.25f) <
+           0.001f);
+  };
+}
+
 }  // namespace
 
 int main()
@@ -563,4 +627,5 @@ int main()
   magnetometer_test();
   gyroscope_test();
   temperature_sensor_test();
+  pressure_sensor_test();
 }
