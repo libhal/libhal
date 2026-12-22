@@ -18,6 +18,9 @@
 ```{doxygenclass} hal::magnetometer
 ```
 
+```{doxygenclass} hal::pressure_sensor
+```
+
 ```{doxygenstruct} hal::rotation_scale
 ```
 

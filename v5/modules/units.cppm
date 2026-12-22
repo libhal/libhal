@@ -155,6 +155,9 @@ export using microdegrees = quantity<si::micro<angular::degree>, i64>;
 /// Torque in whole micronewton meters
 export using micronewton_meters =
   quantity<si::micro<si::newton> * si::metre, i64>;
+/// Pressure in whole micropascals: one standard atmosphere is
+/// 101,325,000,000 µPa
+export using micropascals = quantity<si::micro<si::pascal>, i64>;
 /// Temperature in whole nanokelvin, counted from absolute zero: 0 °C is
 /// 273,150,000,000 nK, and the largest value is about 9.2 billion K. Kelvin
 /// is an offset unit in mp-units, so construct one with
@@ -468,6 +471,42 @@ to_millinewton_meters(micronewton_meters p_torque)
   return detail::rescale<Rep>(
            p_torque.numerical_value_in(p_torque.unit), 1, 1'000) *
          (si::milli<si::newton> * si::metre);
+}
+
+/**
+ * @brief A pressure in pascals
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole pascals; `float`
+ * keeps the fraction
+ * @param p_pressure - a reading
+ * @return the pressure in pascals
+ */
+export template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<si::pascal, Rep> to_pascals(
+  micropascals p_pressure)
+{
+  return detail::rescale<Rep>(
+           p_pressure.numerical_value_in(p_pressure.unit), 1, 1'000'000) *
+         si::pascal;
+}
+
+/**
+ * @brief A pressure in hectopascals, the unit of weather reports
+ *
+ * One hectopascal is 100 Pa, the same as one millibar.
+ *
+ * @tparam Rep - `hal::i64` (the default) rounds to whole hectopascals;
+ * `float` keeps the fraction
+ * @param p_pressure - a reading
+ * @return the pressure in hectopascals
+ */
+export template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr quantity<si::hecto<si::pascal>, Rep> to_hectopascals(
+  micropascals p_pressure)
+{
+  return detail::rescale<Rep>(
+           p_pressure.numerical_value_in(p_pressure.unit), 1, 100'000'000) *
+         si::hecto<si::pascal>;
 }
 
 /**
