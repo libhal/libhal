@@ -105,6 +105,9 @@ run time is slow on 32-bit microcontrollers.
 ```{doxygentypedef} hal::micronewton_meters
 ```
 
+```{doxygentypedef} hal::micropascals
+```
+
 ```{doxygentypedef} hal::nanokelvin
 ```
 
@@ -171,6 +174,12 @@ auto const volts = hal::to_volts<float>(reading);    // 3.312 V
 ```
 
 ```{doxygenfunction} hal::to_millinewton_meters
+```
+
+```{doxygenfunction} hal::to_pascals
+```
+
+```{doxygenfunction} hal::to_hectopascals
 ```
 
 ```{doxygenfunction} hal::to_kelvin
