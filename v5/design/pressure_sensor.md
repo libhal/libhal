@@ -1,10 +1,8 @@
-# Why `hal::pressure_sensor` works the way it does
+# `hal::pressure_sensor` design
 
-*December 2026, for libhal v5*
+*December 2026, libhal v5*
 
-This document explains the choices behind libhal's pressure sensor interface: what we decided, what we decided against, and the sensors we looked at. Read it if you're writing a pressure driver, designing a similar interface, or wondering why something you expected is missing.
-
-The whole interface is one function:
+This doc records the design choices behind `hal::pressure_sensor`, the alternatives we rejected, and the 43-part sensor survey backing them up ([appendix](#appendix-sensor-survey)).
 
 ```cpp
 class pressure_sensor
@@ -14,146 +12,139 @@ public:
 };
 ```
 
-| Question | Decision |
+| Topic | Decision |
 | --- | --- |
-| What is the pressure measured from? | A vacuum, always (absolute pressure) |
-| What about gauge, differential and high-precision vacuum sensors? | They get their own interfaces |
-| What does `read()` return? | Whole micropascals (µPa) in a 64-bit integer |
-| Can `read()` wait? | Yes, for one measurement. The driver documents the longest wait |
-| Can it stream samples? | No. That would be a separate interface |
+| Reference pressure | Absolute only (measured from vacuum) |
+| Gauge, differential, high-vacuum sensors | Separate interfaces |
+| Return type | `hal::micropascals` (signed 64-bit integer, 1 µPa/LSB) |
+| Blocking behavior | `read()` may wait for a single conversion; drivers document the max wait |
+| Streaming / FIFOs | Out of scope (belongs in a separate interface) |
 
-Before settling these, we surveyed 43 pressure sensor products, from barometer chips to a transducer for 15,000 bar. The [full tables](#appendix-the-sensors-we-looked-at) are at the end.
-
-One rule decides most of what follows: **if a function takes a `pressure_sensor`, every `pressure_sensor` must work there.** When a device can't keep that promise, we don't stretch the interface to fit it. We make a new one for that kind of device.
+The guiding constraint across all of these is substitutability: if a function accepts a `hal::pressure_sensor`, any implementation should behave sensibly when passed to it. Rather than widening one interface with flags, modes, or extra state for outliers, devices that break that assumption get their own interface.
 
 ## Absolute pressure only
 
-A pressure is always measured from something, and there are three common choices:
+Pressure sensors measure relative to one of three references:
 
-| Kind | Measured from | In open air at sea level | Used for |
+| Kind | Reference | Reading in open air (sea level) | Typical uses |
 | --- | --- | --- | --- |
-| Absolute | a vacuum | about 101,325 Pa | weather, altitude, depth |
-| Gauge | the air around the sensor | 0 Pa | tires, tanks, pumps |
-| Differential | a second port on the sensor | 0 Pa | air flow, clogged filters |
+| Absolute | Vacuum | ~101,325 Pa | Weather, altitude, depth |
+| Gauge | Ambient air | 0 Pa | Tires, tanks, pumps |
+| Differential | A second port | 0 Pa | Airflow, filter clogging |
 
-All three report pascals, so the unit can't tell them apart. If one interface covered them all, you could hand a gauge sensor to code that calculates altitude. It would compile and run. In open air it would read about 0 Pa, which that code would take for the edge of space.
+All three produce pascals, so units alone don't prevent mixing them up. Under a single interface, passing a gauge sensor to altitude code compiles cleanly and feeds it ~0 Pa at sea level. Making `pressure_sensor` strictly absolute turns that into a compile-time error. It's also the safer starting point for API evolution: adding separate gauge and differential interfaces later is non-breaking, whereas narrowing an already-used interface isn't.
 
-`pressure_sensor` therefore means absolute pressure, and that mistake doesn't compile. Starting narrow is also the safe choice: adding an interface later breaks nobody, but narrowing one that people already use breaks everybody.
+When drivers need gauge or differential interfaces, they can be added separately. `micropascals` works there too: the finest step we saw among differential parts was 1/1200 Pa (833 µPa) on the SDP600-25Pa.
 
-Gauge and differential sensors can have interfaces of their own when a driver needs them. Micropascals would suit them too: the finest step we found was 1/1200 Pa, or 833 µPa.
+This differs from `hal::distance_sensor`, which covers both relative and absolute distance and leaves the distinction to driver documentation. There, picking the right sensor is an application design choice. With pressure, a gauge sensor simply lacks the information to produce an absolute reading without pairing it with an ambient sensor.
 
-**Why not leave it to the driver's documentation?** `hal::distance_sensor` does that for relative and absolute distances, because choosing the right kind of sensor is an application design decision. Pressure is different because the kinds don't measure the same thing. No amount of care in the application turns a gauge reading into an absolute one without a second sensor.
+## Vacuum gauges
 
-## High-precision vacuum gauges get their own interface
+Vacuum gauges measure residual pressure after pumping down a chamber. Despite the name, they report absolute pressure, not gauge pressure. They split into two groups:
 
-Vacuum gauges measure what is left after a pump has removed most of the air. (The name is confusing: a vacuum *gauge* is an instrument, and it reports absolute pressure, not gauge pressure.) There are two groups, and they get different answers.
+- **Capacitance manometers** fit `pressure_sensor`. They measure diaphragm deflection directly, just like other absolute sensors. The most sensitive unit surveyed (MKS 690A / AA06A Baratron) resolves down to 13.3 µPa, which is still 13 counts.
+- **Pirani and ionization gauges** need a separate interface. They infer pressure from thermal conductivity or gas ionization, which brings three complications:
+  1. Readings depend on gas species (one manual lists correction factors from 0.28 to 5.93), so a bare number isn't a meaningful pressure without knowing the gas.
+  2. Dynamic range spans up to 12 decades (5 × 10⁻⁸ Pa to atmospheric on the BPG402). A fixed-point LSB small enough for the bottom end is wasteful at the top; floating point makes more sense here.
+  3. Applications have to track device state, such as whether the filament is on.
 
-**Capacitance manometers fit.** They measure the force on a thin diaphragm, so they behave like any other absolute sensor. The most sensitive one we found resolves 13.3 µPa, which is still 13 counts.
+Putting gas selection and filament state onto `pressure_sensor` would force every barometer driver to carry API surface it can't support.
 
-**Pirani and ionization gauges don't fit.** They work out the pressure from how the remaining gas carries heat or how easily it ionizes. That causes three problems:
+## Whole micropascals in `hal::i64`
 
-1. **The reading depends on the gas.** One manual lists correction factors from 0.28 to 5.93. The number isn't a pressure until you know which gas it is.
-2. **The span is too wide for a fixed step.** One gauge covers 12 powers of ten, from 5 × 10⁻⁸ Pa up to air pressure. A step fine enough for the bottom is absurdly small at the top. A floating-point value suits these better.
-3. **They have states an application must know about,** such as whether the filament is on.
+### Range and fixed-point representation
 
-This is the rule from the start of this document at work. These gauges do report absolute pressure, and we could have picked a finer unit, added a gas setting and added a filament state. Every barometer driver would then carry features it can't use. A separate interface serves both kinds of device better.
+Excluding Pirani and ionization gauges, the sensors we surveyed span:
 
-## Whole micropascals in a 64-bit integer
+- **Upper end:** 1.5 × 10⁹ Pa (15,000 bar) on a finished transducer (HBK P3 BlueLine).
+- **Lower end:** 1/256 Pa (3,906 µPa) fixed output step on the BMP280.
 
-### What the unit has to cover
+A signed 32-bit integer can't hold both. Counting in 1/256 Pa steps, `i32` tops out around 84 bar.
 
-- **The top:** the highest pressure we found on a finished sensor is 1.5 × 10⁹ Pa (15,000 bar).
-- **The bottom:** leaving vacuum gauges aside, the finest fixed step on an absolute sensor is 1/256 Pa (3,906 µPa), from the BMP280.
-
-A 32-bit integer can't cover both. Counting in steps of 1/256 Pa, a signed one runs out at 84 bar.
-
-libhal's sensor interfaces return integers because many microcontrollers have no floating-point hardware. On an STM32F103, typical sensor math on 64-bit integers took about 2 to 5 times fewer cycles than on software floats. An integer's step is also the same size everywhere, while a float's grows with the value.
+libhal's sensor interfaces avoid floating point because many target MCUs lack an FPU. On an STM32F103, typical sensor math using 64-bit integers ran roughly 2–5× faster than software floats. Fixed-point integers also keep constant step size across the entire range, unlike floating point where precision degrades with magnitude.
 
 ### Why micropascals
 
-A 64-bit count of micropascals reaches 9.2 × 10¹² Pa, about 6,100 times the highest sensor. At the other end, one micropascal is far smaller than anything these sensors can detect. The quietest chip we found has 0.08 Pa of noise, which is 80,000 µPa. For a sense of scale, 0.08 Pa is the change in air pressure over about 7 mm of height, and 1 µPa is the change over less than a tenth of a micrometer.
+A signed 64-bit count of micropascals reaches about 9.2 × 10¹² Pa, roughly 6,100× above the highest surveyed transducer. At the low end, 1 µPa is far below real sensor noise floors. The quietest barometer we found (BMP581 / BMP585) has 0.08 Pa (80,000 µPa) RMS noise, corresponding to about 7 mm of height change at sea level; 1 µPa is less than a tenth of a micrometer.
 
-It also matches libhal's other sensors, which report microvolts, microamperes and micrometers.
+Micropascals also stays consistent with libhal's other sensors (`microvolts`, `microamperes`, `micrometers`).
 
 ### Why not nanopascals?
 
-This was the closest call. libhal reports temperature in *nano*kelvin, and nanopascals would still cover every finished sensor we found, with 6 times to spare. We decided against them for three reasons:
+`hal::temperature_sensor` uses `nanokelvin`, and nanopascals would still fit every finished sensor we surveyed with about 6× headroom. We went with micropascals for three reasons:
 
-- **They'd make few sensors exact.** Nanokelvin makes the common steps of temperature sensors come out as whole numbers. For pressure, only two more step sizes would become whole: the BMP280's, and one mode of ST's water-resistant sensors. ST's most common step (25/1024 Pa) isn't whole in either unit.
-- **They leave less room for math.** Adding up sea-level readings at 100 Hz overflows after about 15 minutes in nanopascals, and after about 10 days in micropascals.
-- **They don't rescue the vacuum gauges.** The lowest reading we found is 2 × 10⁻¹⁰ Pa, which rounds to zero in nanopascals too.
+- **Little gain in exactness.** Nanokelvin turns common temperature sensor steps into exact integers. For pressure, only two additional steps become exact: the BMP280 (1/256 Pa) and the 406 kPa mode of ST's water-resistant parts (25/512 Pa). ST's most common step size (25/1024 Pa) isn't exact in either unit.
+- **Accumulator headroom.** Summing sea-level readings at 100 Hz overflows `i64` in roughly 15 minutes in nanopascals, versus about 10 days in micropascals.
+- **Still misses ultra-high vacuum.** The lowest surveyed sensor (IE514) reaches 2 × 10⁻¹⁰ Pa, which rounds to zero in nanopascals anyway.
 
-**The best argument for nanopascals** is that a unit can't be made finer later. We accept that. The part of a micropascal that gets rounded away is at most 1/160,000 of the noise of the quietest chip.
+The main downside is that we can't make the unit finer later without breaking the interface. Since sub-micropascal truncation is at most 1/160,000 of the quietest chip's RMS noise, that's an acceptable trade-off.
 
-## `read()` can wait
+## Synchronous, blocking `read()`
 
-Many pressure sensors sleep until they're asked for a measurement. The time it takes depends on the sensor and its settings, because averaging more samples gives a quieter result:
+Most pressure chips stay asleep until triggered, and conversion time varies widely with oversampling settings:
 
-| Situation | Time |
+| Case | Conversion time |
 | --- | --- |
-| Fastest settings on a chip | 0.5 to 6 ms |
-| Highest-quality settings, typically | 8 to 100 ms |
-| Longest on any chip (MPL3115A2) | 512 ms |
+| Fastest chip settings | 0.5–6 ms |
+| Typical high-resolution settings | 8–100 ms |
+| Slowest surveyed chip (MPL3115A2) | 512 ms |
 
-Some chips also need a temperature measurement for every pressure reading, which can double the wait.
+Chips that also have to measure temperature for each pressure compensation cycle can take roughly twice as long.
 
-`read()` returns a finished measurement and may wait for it. The other option was two functions, one to start and one to fetch the result. That makes the wait visible, but then every application has to handle "not ready yet", even with sensors that always have a reading.
+`read()` blocks until a measurement finishes and returns it. Splitting this into start and fetch calls would surface the wait in the API, but it would also push "not ready yet" handling onto every caller, even when working with sensors that continuously update in the background.
 
-**The best argument against waiting** is that the same call can take 0.5 ms with one sensor and 512 ms with another. Swapping sensors could upset a control loop whose code never mentions time. That is why each driver must document its longest wait. Waiting also doesn't have to stop the rest of the program: `hal::sleep_for()` lets an RTOS run other tasks.
+The real cost of blocking `read()` is hidden latency: swapping a 0.5 ms part for a 512 ms part can break a control loop's timing with zero changes at the call site. To mitigate that, drivers must document their worst-case wait, and wait using `hal::sleep_for()` so RTOS or fiber runtimes can schedule other work instead of busy-waiting.
 
-## No streaming
+## No streaming interface
 
-Most absolute sensors produce a few hundred samples per second at most, and the fastest barometers about 500. Asking for each one is practical at those rates.
+Most absolute parts top out at a few hundred samples per second (the fastest barometers hit ~500 Hz), where single `read()` calls are manageable.
 
-Three of the digital absolute parts measure more than 1,000 times per second: the Honeywell HSC, the FXPS7115 and the absolute versions of the MS4525DO. None of them lists a buffer for its samples, so a streaming interface would have nothing extra to collect from them. The chips that do have buffers are mostly slower ones, which use them to save power.
+Only three digital absolute parts surveyed exceed 1 kHz: the Honeywell HSC, the FXPS7115, and the absolute variants of the MS4525DO. None lists an on-chip sample buffer, so a streaming API wouldn't drain buffered batches from them anyway. The chips that do include FIFOs are mostly slower barometers using them to save power.
 
-**What single reads can't do** is promise evenly spaced samples, or show that one was missed. Calculating vertical speed needs both. If a driver or application needs that, the answer is again a new interface, which delivers blocks of samples together with their rate.
+Single reads can't guarantee uniform sample spacing or flag dropped samples, both of which matter for calculations like vertical velocity. If a driver or application eventually needs that, it belongs in a dedicated buffered interface that delivers blocks of samples along with their rate.
 
-## What else was left out
+## Deliberately omitted
 
-- **Altitude** is a calculation from pressure and the pressure at sea level, which changes with the weather. It belongs in a helper function, not in every driver.
-- **Temperature** already has an interface. A chip that measures both offers a `hal::temperature_sensor` as well.
-- **Averaging and filter settings** differ on every chip, so they stay in each driver.
+- **Altitude.** Depends on sea-level pressure, which shifts with weather. It belongs in a helper function, not duplicated across drivers.
+- **Temperature.** Already covered by `hal::temperature_sensor`; combo chips should implement both interfaces.
+- **Oversampling and filter settings.** Too hardware-specific to standardize, so they stay on individual driver types.
 
-## If you're writing a driver
+## Driver implementation notes
 
-- Document the longest wait for the settings you use. Take it from the datasheet's maximum, not the typical value, and include any temperature measurement.
-- Wait with `hal::sleep_for()`, and don't hold the bus while waiting. If the sensor can fail to finish, give up after a time limit and throw `hal::timed_out`.
-- If the sensor measures continuously and you return its latest sample, document how old that sample can be.
-- Convert to micropascals once, at the end, and round to the nearest.
-- Check the conversion for overflow *before* its division. A 24-bit count times a 10 bar range in micropascals is 1.7 × 10¹⁹, which doesn't fit in 64 bits. The same count with a 1 bar range does.
-- Expect small negative values near a vacuum. They come from the sensor's offset error.
+- Document the worst-case wait for your configured settings using datasheet *maximum* timings, not typicals, including any companion temperature conversion.
+- Wait with `hal::sleep_for()` and release the bus during the conversion. If hardware can fail to complete a conversion, time out and throw `hal::timed_out`.
+- If the part runs continuously and `read()` returns the latest cached value, document how stale that reading can be.
+- Convert to `micropascals` once at the end and round to the nearest integer.
+- Watch for overflow *before* dividing. For example, multiplying a 24-bit count by a 10 bar range in micropascals yields ~1.7 × 10¹⁹, which overflows signed 64-bit integers (whereas 1 bar fits).
+- Expect small negative readings near vacuum from sensor offset error.
 
-## How far to trust the numbers
+## Caveats on the survey data
 
-The survey is good enough to choose a unit, but don't design a product from it:
+Use the tables below for interface sizing, not as a substitute for reading the datasheet before building hardware:
 
-- An automated reader took the values from datasheet text. Nobody has checked them by eye against the original pages.
-- For 23 of the 43 products, at least one link goes to a copy hosted by a distributor or another third party. Compare its revision with the manufacturer's current one.
-- Gaps are marked "not found" or "unclear", and there are many. They don't affect the decisions above.
-- One product we left out goes higher. Bare manganin foils for shock-wave research are rated past 400 kilobars (4 × 10¹⁰ Pa), but they are raw material for a sensor, not a finished one. Micropascals would cover them; nanopascals wouldn't. ([source](https://xdevs.com/doc/VPG/manganin.pdf))
+- Values were extracted automatically from datasheet text and haven't been manually verified against the original PDFs.
+- For 23 of the 43 parts, at least one link points to a distributor or third-party mirror. Verify you're looking at the manufacturer's current revision.
+- Missing or ambiguous datasheet entries are marked "not found" or "unclear"; none of them affect the decisions above.
+- One excluded product reaches higher pressure: bare manganin foils for shock-wave work exceed 400 kbar (4 × 10¹⁰ Pa), but they're raw sensing elements rather than finished transducers. Micropascals would still cover them; nanopascals wouldn't ([source](https://xdevs.com/doc/VPG/manganin.pdf)).
 
-<!-- cspell:ignore micropascal micropascals nanopascals Pirani FXPS datasheet kilobars -->
+<!-- cspell:ignore micropascal micropascals nanopascals Pirani Baratron FXPS datasheet typicals kbar -->
 <!-- Part and company names below aren't in the dictionary -->
 <!-- cspell:disable -->
 
-## Appendix: the sensors we looked at
+## Appendix: sensor survey
 
-36 absolute sensors and 7 gauge or differential ones, in the order chips, water, automotive, industrial, vacuum, then gauge and differential.
+36 absolute sensors and 7 gauge/differential sensors, grouped by category: barometer chips, water depth/waterproof, automotive, industrial, vacuum, and gauge/differential.
 
-Three columns are easy to mix up:
+Column notes:
 
-- **Smallest step** is how much one count is worth. It says nothing about how good the reading is.
-- **Noise** is how much repeated readings jump around (RMS, at the quietest setting).
-- **Accuracy** is how far the reading can be from the true pressure.
-
-Also:
-
-- **Corrected by** says who applies the temperature correction: the sensor itself, or the driver on the microcontroller ("host").
-- **Buffer** is how many samples the sensor can store.
-- For analog sensors, the step column gives the sensitivity, and the time column gives the response time.
-- Values marked *calc.* were calculated, not quoted.
-- An asterisk (\*) after a name means there is a [note about its datasheet](#datasheet-notes).
+- **Smallest step** is the weight of one LSB, not accuracy or noise performance.
+- **Noise** is RMS repeatability at the quietest setting.
+- **Accuracy** is maximum deviation from true pressure.
+- **Corrected by** indicates whether temperature compensation happens on the sensor or in the driver ("host").
+- **Buffer** is the sensor's sample FIFO depth.
+- For analog parts, **Smallest step** lists sensitivity and **One measurement** lists response time.
+- Values marked *calc.* were derived from other table values rather than quoted directly.
+- Entries marked with an asterisk (\*) have a note under [Datasheet notes](#datasheet-notes).
 
 ### Barometer chips
 
@@ -230,15 +221,15 @@ Also:
 
 ### Datasheet notes
 
-None of these changes a decision above. Every value fits easily in micropascals.
+None of these affect the decisions above; all values still fit comfortably in micropascals.
 
 | Sensor | Note |
 | --- | --- |
-| BMP581, BMP585 | Apparent typos: the datasheets give more than one maximum continuous rate (489 and 498 Hz for the BMP581; 480, 489 and 498 Hz for the BMP585) |
-| MS5837-30BA | Apparent typo: the datasheet says 0.25 mbar output resolution in one place, while its second-order formula implies 0.1 mbar |
-| LPS28DFW, ILPS28QSW | Apparent typo: the text gives 2096 LSB/hPa for the 406 kPa mode, but the specification table gives 2048. The table uses 2048 |
-| LPS27DEWO | Unusual but consistent: the datasheet and application note both give 2700 and 1350 LSB/hPa |
-| MS5611 | Values are from the 2012 datasheet. TE's current revision was not available |
-| HBK P3 BlueLine | Decides the highest pressure. The range and "absolute" come from the French datasheet and match the English product page |
+| BMP581, BMP585 | Apparent typos: the datasheets list multiple max continuous rates (489 and 498 Hz for BMP581; 480, 489, and 498 Hz for BMP585). |
+| MS5837-30BA | Apparent typo: the text mentions 0.25 mbar resolution, while the second-order compensation formula implies 0.1 mbar. |
+| LPS28DFW, ILPS28QSW | Apparent typo: body text gives 2096 LSB/hPa for the 406 kPa mode, while the spec table gives 2048. Table above uses 2048. |
+| LPS27DEWO | Unusual but consistent: both datasheet and application note give 2700 and 1350 LSB/hPa. |
+| MS5611 | Numbers come from the 2012 datasheet; TE's current revision wasn't available. |
+| HBK P3 BlueLine | Sets the upper bound. Range and "absolute" rating come from the French datasheet and match the English product page. |
 
 <!-- cspell:enable -->
