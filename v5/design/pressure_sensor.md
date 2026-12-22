@@ -106,7 +106,7 @@ Single reads can't guarantee uniform sample spacing or flag dropped samples, bot
 ## Deliberately omitted
 
 - **Altitude.** Depends on sea-level pressure, which shifts with weather. It belongs in a helper function, not duplicated across drivers.
-- **Temperature.** Already covered by `hal::temperature_sensor`; combo chips should implement both interfaces.
+- **Temperature.** Already covered by `hal::temperature_sensor`; a chip that measures both offers one nested class per interface, like the IMU drivers.
 - **Oversampling and filter settings.** Too hardware-specific to standardize, so they stay on individual driver types.
 
 ## Driver implementation notes
