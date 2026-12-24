@@ -19,9 +19,10 @@ import re
 import sys
 
 # Doxygen otherwise drops the outer namespace in C++23's nested inline syntax.
-# Both hal::inline v5 and hal::inline v6 expose their declarations as hal:: APIs.
+# hal::inline v5 becomes hal, and hal::usb::inline v5 becomes hal::usb.
 source = Path(sys.argv[1]).read_text()
-source = re.sub(r"\bnamespace\s+hal::inline\s+v[0-9]+", "namespace hal", source)
+source = re.sub(r"\bnamespace\s+(hal(?:::\w+)*)::inline\s+v[0-9]+",
+                r"namespace \1", source)
 
 
 def omit(match):

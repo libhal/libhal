@@ -185,7 +185,7 @@ export template<class Rep>
 concept sensor_conversion_rep = std::integral<Rep> or std::floating_point<Rep>;
 }  // namespace hal::inline v5
 
-namespace hal::inline v5::detail {
+namespace hal::detail::inline v5 {
 /**
  * @brief p_value × p_numerator / p_denominator as `Rep`
  *
@@ -207,7 +207,7 @@ template<class Rep>
     return static_cast<Rep>(rounded / p_denominator);
   }
 }
-}  // namespace hal::inline v5::detail
+}  // namespace hal::detail::inline v5
 
 namespace hal::inline v5 {
 /**

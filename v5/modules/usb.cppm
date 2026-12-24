@@ -22,7 +22,7 @@ import :units;
 import :lifetime;
 import :subscription;
 
-namespace hal::inline v5::usb {
+namespace hal::usb::inline v5 {
 /**
  * @brief Basic information about an usb endpoint
  *
@@ -1671,4 +1671,4 @@ private:
                                      endpoint_io& p_endpoint) = 0;
   virtual void driver_handle_host_event(host_event p_event) = 0;
 };
-}  // namespace hal::inline v5::usb
+}  // namespace hal::usb::inline v5

@@ -34,11 +34,13 @@ export [[noreturn]] inline void halt()
   }
 }
 
+}  // namespace hal::inline v5
+
 /**
  * @brief Error objects, templates, and constants.
  *
  */
-namespace error {
+namespace hal::error::inline v5 {
 /**
  * @brief Used for defining static_asserts that should always fail, but only if
  * the static_assert line is hit via `if constexpr` control block. Prefer to NOT
@@ -58,7 +60,9 @@ struct invalid_option_t : std::false_type
  */
 export template<auto... options>
 inline constexpr bool invalid_option = invalid_option_t<options...>::value;
-}  // namespace error
+}  // namespace hal::error::inline v5
+
+namespace hal::inline v5 {
 
 /**
  * @brief This class is not constructable on purpose. Its only purpose is to be
