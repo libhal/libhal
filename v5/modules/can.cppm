@@ -299,7 +299,14 @@ export struct can_receive_filter
   constexpr bool operator==(can_receive_filter const&) const = default;
 };
 
-/// Callback interface notified when a CAN message passes a receive filter.
+/**
+ * @brief Callback interface notified when a CAN message passes a receive filter
+ *
+ * On a computer or a chip with several cores, the callback can run at the same
+ * time as the rest of the program, instead of pausing it. Share data with it
+ * through `std::atomic` or `std::atomic_thread_fence()`, not
+ * `std::atomic_signal_fence()`.
+ */
 export struct can_receive_callback
 {
   /**

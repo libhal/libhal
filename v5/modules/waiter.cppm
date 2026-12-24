@@ -300,14 +300,20 @@ export void busy_wait_without_yielding_for(steady_clock& p_clock,
  *
  * # Concurrency
  *
+ * An operation can be completed by an interrupt, by another thread, or by
+ * another core, as far as the waiter's provider supports it.
+ *
  * The slot is a volatile pointer, not an atomic one, so no atomic support is
- * required from the target. On a single core, an interrupt observes either the
- * old or the new pointer. Because waiters have static lifetime and drivers
- * re-check their hardware after every wakeup, both outcomes are safe: the
- * worst case is one extra trip around the driver's wait loop. Completing an
- * operation from another core or a host thread is not synchronized by the
- * notifier itself. Providers that support that are responsible for routing
- * such notifications safely.
+ * required from the target. `notify()` observes either the old or the new
+ * pointer. Because waiters have static lifetime and drivers re-check their
+ * hardware after every wakeup, both outcomes are safe: the worst case is one
+ * extra trip around the driver's wait loop.
+ *
+ * A driver must record that the operation is done before it calls `notify()`,
+ * and must check that record after it makes the scope and before it blocks, as
+ * the example above does. The notifier then makes sure that a completion from
+ * another core isn't missed: either `notify()` finds the waiter, or the driver
+ * sees that the operation is done.
  *
  * # Sharing
  *
@@ -394,6 +400,9 @@ public:
       }
 #endif
       m_notifier->m_waiter = m_waiter;
+      // Pairs with the fence in notify(). Another core sees the waiter before
+      // this one checks whether the operation is done.
+      std::atomic_thread_fence(std::memory_order_seq_cst);
     }
 
     scope(scope const&) = delete;
@@ -464,6 +473,12 @@ public:
    */
   void notify() noexcept
   {
+    // Pairs with the fence in scope's constructor. Another core sees what the
+    // caller wrote before this, such as that the operation is done, before
+    // this looks for a waiter. Without both fences, each side could miss the
+    // other, and the waiter would never wake.
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+
     // Load the slot once into a local. Because the slot is volatile, the
     // compiler must emit exactly one load here, so it cannot load the slot
     // again between the null check and the call. The C++ standard does not
