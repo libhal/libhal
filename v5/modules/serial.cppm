@@ -262,7 +262,13 @@ export [[nodiscard]] constexpr bool operator&(serial_event p_events,
  * The callback runs in interrupt context. It must be short, must not block,
  * and must not throw: an exception cannot unwind out of an interrupt service
  * routine. Read data through `serial::receive_buffer()` outside of the
- * callback.
+ * callback. The exception is a driver that turns the data into something else,
+ * such as CAN messages, and has a callback of its own to call.
+ *
+ * On a computer or a chip with several cores, the callback can run at the same
+ * time as the rest of the program, instead of pausing it. Share data with it
+ * through `std::atomic` or `std::atomic_thread_fence()`, not
+ * `std::atomic_signal_fence()`.
  */
 export struct serial_receive_callback
 {
