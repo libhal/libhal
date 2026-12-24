@@ -16,6 +16,7 @@ export module hal:waiter;
 
 import std;
 
+import :functional;
 import :units;
 import :steady_clock;
 
@@ -92,6 +93,23 @@ export class blocking_waiter : public waiter
 {
 public:
   /**
+   * @brief A time limit that has started, made by `start_timeout()`.
+   *
+   * The code that waits keeps it, usually as a local variable, and passes it
+   * to `block_until()`. Only waiters read or change its members.
+   */
+  struct timeout
+  {
+    /// The whole time limit, for a waiter that has to start it again
+    time_duration limit;
+    /// What `driver_start_timeout()` returned. Its meaning is up to the
+    /// waiter, for example the time to give up at.
+    u64 state = 0;
+    /// True once a notification was accepted after the time ran out
+    bool late = false;
+  };
+
+  /**
    * @brief Block until notified, or return at once if a notify is latched.
    *
    * Returning from this function does not prove that the operation being
@@ -111,6 +129,9 @@ public:
    * Same semantics as `block()`, including the requirement to re-check
    * hardware state after returning, but gives up after `p_timeout`.
    *
+   * Each call starts the time over. To wait in a loop, use `start_timeout()`
+   * and `block_until()`, or pass the condition to `block_for()`.
+   *
    * @param p_timeout - how long to wait for a notification before giving up.
    * The wait is never shorter, but may be longer: see "Timing granularity" in
    * the class description.
@@ -120,6 +141,98 @@ public:
   [[nodiscard]] bool block_for(time_duration p_timeout)
   {
     return driver_block_for(p_timeout);
+  }
+
+  /**
+   * @brief Block until a condition is true or until the timeout has elapsed.
+   *
+   * Checks the condition right away, then again after each notification. The
+   * timeout covers the whole wait, however many notifications arrive. To do
+   * other work between starting the timeout and waiting, use
+   * `start_timeout()` and `block_until()`.
+   *
+   * The condition is called by the waiting context, never from an interrupt.
+   *
+   * Usage:
+   *
+   * ```cpp
+   * if (not waiter.block_for(10ms, [this]() { return is_finished(); })) {
+   *   throw hal::timed_out(this);
+   * }
+   * ```
+   *
+   * @param p_timeout - how long to wait for the condition before giving up.
+   * The wait is never shorter, but may be longer: see "Timing granularity" in
+   * the class description.
+   * @param p_is_done - returns true once the wait is over
+   * @return true - the condition is true
+   * @return false - the timeout elapsed and the condition is still false
+   */
+  [[nodiscard]] bool block_for(time_duration p_timeout,
+                               callable<bool()> auto&& p_is_done)
+  {
+    auto limit = start_timeout(p_timeout);
+    while (not p_is_done()) {
+      if (not block_until(limit)) {
+        return p_is_done();
+      }
+    }
+    return true;
+  }
+
+  /**
+   * @brief Start a timeout, without waiting yet.
+   *
+   * The time starts now, so work done before calling `block_until()` counts
+   * toward it. The timeout covers every `block_until()` call that it's passed
+   * to, however many notifications arrive. Calling `block_for()` in a loop
+   * starts the time over on each call instead, so if notifications keep coming
+   * without finishing the operation, that loop never ends.
+   *
+   * Usage:
+   *
+   * ```cpp
+   * auto limit = waiter.start_timeout(10ms);
+   * prepare_next_block();
+   * while (not is_finished()) {
+   *   if (not waiter.block_until(limit)) {
+   *     throw hal::timed_out(this);
+   *   }
+   * }
+   * ```
+   *
+   * The context may wait for something else before it calls `block_until()`,
+   * for example with `sleep_for()` or by using another driver. A waiter that
+   * only has one timer to measure time with, such as one for bare metal, then
+   * starts this timeout over from its full length.
+   *
+   * @param p_timeout - how long to wait before giving up. The wait is never
+   * shorter, but may be longer: see "Timing granularity" in the class
+   * description.
+   * @return timeout - pass this to `block_until()`, on the same waiter
+   */
+  [[nodiscard]] timeout start_timeout(time_duration p_timeout)
+  {
+    return { .limit = p_timeout, .state = driver_start_timeout(p_timeout) };
+  }
+
+  /**
+   * @brief Block until notified or until a timeout runs out.
+   *
+   * Same semantics as `block()`, including the requirement to re-check
+   * hardware state after returning, but gives up once `p_timeout` runs out.
+   *
+   * If a notification is already latched when the time runs out, this returns
+   * true once more, so that an operation that finished in time isn't reported
+   * as a timeout because its context was busy. After that, it returns false.
+   *
+   * @param p_timeout - the timeout, from `start_timeout()`
+   * @return true - a notification was received (or was already latched)
+   * @return false - the time ran out
+   */
+  [[nodiscard]] bool block_until(timeout& p_timeout)
+  {
+    return driver_block_until(p_timeout);
   }
 
   /**
@@ -153,9 +266,65 @@ protected:
 
 private:
   virtual void driver_block() = 0;
-  virtual bool driver_block_for(time_duration p_timeout) = 0;
+
+  /**
+   * @brief Implements `block_for(p_timeout)`.
+   *
+   * Only waiters written before `driver_start_timeout()` existed override
+   * this. New waiters override `driver_start_timeout()` and
+   * `driver_block_until()` instead, which this uses by default.
+   */
+  virtual bool driver_block_for(time_duration p_timeout)
+  {
+    auto limit = start_timeout(p_timeout);
+    return driver_block_until(limit);
+  }
+
   virtual void driver_sleep_for(time_duration p_duration) = 0;
   virtual void driver_clear() noexcept = 0;
+
+  // The functions below come last, so that packages built before they were
+  // added still find the ones above in the same place.
+
+  /**
+   * @brief Implements `start_timeout()`.
+   *
+   * Override this together with `driver_block_until()`. The default is for
+   * waiters that only have `driver_block_for()`.
+   *
+   * @param p_timeout - how long until the time runs out. Zero and negative
+   * durations run out right away.
+   * @return u64 - anything `driver_block_until()` needs to recognize this
+   * timeout, passed to it as `timeout::state`
+   */
+  virtual u64 driver_start_timeout([[maybe_unused]] time_duration p_timeout)
+  {
+    return 0;
+  }
+
+  /**
+   * @brief Implements `block_until()`.
+   *
+   * If a notification is latched, discard it and return true, even if the time
+   * already ran out. But if the time ran out, only do that once for each
+   * timeout: set `timeout::late` when doing it, and return false if it was
+   * already set.
+   *
+   * The context may have waited for something else since the timeout started. A
+   * waiter that can't tell how much time is left then starts the timeout over
+   * with `timeout::limit`, and updates `timeout::state`.
+   *
+   * The default waits with `driver_block_for()`, so the time starts over on
+   * each call.
+   *
+   * @param p_timeout - the timeout, which this may change
+   * @return true - a notification was received (or was already latched)
+   * @return false - the time ran out
+   */
+  virtual bool driver_block_until(timeout& p_timeout)
+  {
+    return driver_block_for(p_timeout.limit);
+  }
 };
 
 /**
@@ -286,8 +455,11 @@ export void busy_wait_without_yielding_for(steady_clock& p_clock,
  *     disable_tx_dma_interrupt();
  *   });
  *   start_tx_dma(p_data);
+ *   auto limit = operation.start_timeout(10ms);
  *   while (not tx_dma_finished()) {
- *     operation.block();
+ *     if (not operation.block_until(limit)) {
+ *       throw hal::timed_out(this);
+ *     }
  *   }
  * }
  *
@@ -447,6 +619,52 @@ public:
     [[nodiscard]] bool block_for(time_duration p_timeout)
     {
       return m_waiter->block_for(p_timeout);
+    }
+
+    /**
+     * @brief Block until a condition is true or until the timeout elapses.
+     *
+     * See `blocking_waiter::block_for()`. The timeout covers the whole wait,
+     * and there's no need to re-check the hardware after this returns.
+     *
+     * @param p_timeout - the maximum amount of time to block for
+     * @param p_is_done - returns true once the wait is over
+     * @return true - the condition is true
+     * @return false - the timeout elapsed and the condition is still false
+     */
+    [[nodiscard]] bool block_for(time_duration p_timeout,
+                                 callable<bool()> auto&& p_is_done)
+    {
+      return m_waiter->block_for(p_timeout, p_is_done);
+    }
+
+    /**
+     * @brief Start a timeout, without waiting yet.
+     *
+     * See `blocking_waiter::start_timeout()`.
+     *
+     * @param p_timeout - how long to wait before giving up
+     * @return blocking_waiter::timeout - pass this to `block_until()`
+     */
+    [[nodiscard]] blocking_waiter::timeout start_timeout(
+      time_duration p_timeout)
+    {
+      return m_waiter->start_timeout(p_timeout);
+    }
+
+    /**
+     * @brief Block until notified or until a timeout runs out.
+     *
+     * See `blocking_waiter::block_until()`. Re-check the hardware after this
+     * returns.
+     *
+     * @param p_timeout - the timeout, from `start_timeout()`
+     * @return true - a notification was received
+     * @return false - the time ran out
+     */
+    [[nodiscard]] bool block_until(blocking_waiter::timeout& p_timeout)
+    {
+      return m_waiter->block_until(p_timeout);
     }
 
   private:
