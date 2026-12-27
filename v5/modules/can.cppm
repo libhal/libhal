@@ -428,16 +428,24 @@ export enum class can_message_acceptance : u8
 };
 
 /**
- * @brief Callback object invoked by a `can_bus_manager` on bus-off
+ * @brief Callback that a `hal::can_bus_manager` calls on bus-off
  *
- * The callback runs in interrupt context. It must be short, must not block,
- * and must not throw: an exception cannot unwind out of an interrupt service
- * routine. Recover the bus by calling `can_bus_manager::bus_on()` from
- * application code, not from within the callback.
+ * When the CAN device goes bus-off, the CPU pauses the running code and jumps
+ * to the driver's interrupt handler, which calls `callback()`. The paused code
+ * continues after the interrupt handler returns.
+ *
+ * Rules for the callback:
+ *
+ * - Keep it short and never wait in it. The paused code can't continue until
+ *   it returns.
+ * - Avoid exceptions and code that can fail. `callback()` is `noexcept`, so an
+ *   exception that leaves it terminates the application.
+ * - Don't call `can_bus_manager::bus_on()` in it. Call it from the application
+ *   instead.
  */
 export struct can_bus_off_callback
 {
-  /// Invoked when the CAN device enters the bus-off state
+  /// Called when the CAN device enters the bus-off state
   virtual void callback() noexcept = 0;
 
 protected:
@@ -451,14 +459,40 @@ protected:
  * applications drivers. Generally a single application or process should
  * control the CAN bus.
  *
- * Contract: at most ONE subscriber at a time. Subscribing while one is active
- * throws hal::subscription_busy.
+ * Usage:
  *
- * Interrupt context: never call on_bus_off() from an interrupt service routine,
- * including from inside a callback, and never destroy, reset() or assign a
- * subscription there. To change behavior, change state inside the callback
- * object. To swap callbacks, reset() the subscription, then assign it a new one
- * from outside of interrupt context.
+ * ```cpp
+ * class bus_off_flag final : public hal::can_bus_off_callback
+ * {
+ * public:
+ *   std::atomic<bool> is_off = false;
+ *
+ * private:
+ *   void callback() noexcept override
+ *   {
+ *     is_off = true;
+ *   }
+ * };
+ *
+ * bus_off_flag bus_off;
+ * can_manager.baud_rate(1'000'000);
+ * auto const subscription = can_manager.on_bus_off(bus_off);
+ *
+ * // In the application's loop
+ * if (bus_off.is_off) {
+ *   bus_off.is_off = false;
+ *   can_manager.bus_on();
+ * }
+ * ```
+ *
+ * A `can_bus_manager` holds one callback at a time. If it already has one, then
+ * `on_bus_off()` throws `hal::subscription_busy`. To replace a callback, call
+ * `reset()` on its subscription, then call `on_bus_off()` with the new one.
+ *
+ * Never do these in an interrupt handler or a callback:
+ *
+ * - call `on_bus_off()`
+ * - assign, `reset()` or destroy a subscription
  */
 export class can_bus_manager
 {
@@ -512,15 +546,12 @@ public:
    *
    * Use the static_ref overload to register for the rest of the program.
    *
-   * @warning Never call on_bus_off() from an interrupt service routine,
-   * including from inside a callback. It throws `hal::subscription_busy` if a
-   * subscriber is already registered, and an exception cannot unwind out of
-   * an interrupt service routine. Destroy the returned subscription outside
-   * of interrupt context too.
+   * @pre Not called from an interrupt handler or a callback.
    *
    * @param p_callback - the callback to invoke when the device enters bus-off
-   * @return subscription - unregisters the callback when destroyed
-   * @throws hal::subscription_busy - if a subscriber is already registered
+   * @return subscription - removes the callback when destroyed. Don't destroy
+   * it in an interrupt handler or a callback.
+   * @throws hal::subscription_busy - if a callback is already registered
    */
   subscription on_bus_off(can_bus_off_callback& p_callback
                           [[clang::lifetimebound]]) [[clang::lifetimebound]]
@@ -532,16 +563,12 @@ public:
   /**
    * @brief Register a bus-off callback for the rest of the program
    *
-   * The registration is permanent: the subscriber slot stays taken for the rest
-   * of the program.
+   * The callback can't be removed or replaced.
    *
-   * @warning Never call on_bus_off() from an interrupt service routine,
-   * including from inside a callback. It throws `hal::subscription_busy` if a
-   * subscriber is already registered, and an exception cannot unwind out of
-   * an interrupt service routine.
+   * @pre Not called from an interrupt handler or a callback.
    *
    * @param p_callback - callback with static storage duration
-   * @throws hal::subscription_busy - if a subscriber is already registered
+   * @throws hal::subscription_busy - if a callback is already registered
    */
   void on_bus_off(static_ref<can_bus_off_callback> p_callback)
   {
@@ -579,10 +606,11 @@ protected:
 private:
   virtual void driver_baud_rate(hal::u32 p_hertz) = 0;
   virtual void driver_filter_mode(can_message_acceptance p_accept) = 0;
-  /// Store the callback. Throw hal::subscription_busy if one is already set.
+  /// Store the callback. Throw hal::subscription_busy if one is already
+  /// registered.
   virtual void driver_on_bus_off(can_bus_off_callback& p_callback) = 0;
-  /// Clear the callback. Called from a destructor; must not throw. The store
-  /// must be atomic with respect to the ISR (single word store, or mask IRQ).
+  /// Remove the callback. The interrupt can happen at any time, so remove it
+  /// with a single word store or while the interrupt is disabled.
   virtual void driver_clear_bus_off() noexcept = 0;
   virtual void driver_bus_on() = 0;
 };

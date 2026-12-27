@@ -36,18 +36,23 @@ enum class edge_trigger : u8
 };
 
 /**
- * @brief Callback object invoked by an `edge_triggered_interrupt`
+ * @brief Callback that a `hal::edge_triggered_interrupt` calls on an edge
  *
- * The callback runs in interrupt context. It must be short, must not block,
- * and must not throw: an exception cannot unwind out of an interrupt service
- * routine. It must not call on_trigger(), or destroy its own subscription
- * or owner, from inside the callback. To change behavior, change the callback
- * object's own state.
+ * When the pin's voltage changes in the configured direction, the CPU pauses
+ * the running code and jumps to the driver's interrupt handler, which calls
+ * `callback()`. The paused code continues after the interrupt handler returns.
+ *
+ * Rules for the callback:
+ *
+ * - Keep it short and never wait in it. The paused code can't continue until
+ *   it returns.
+ * - Avoid exceptions and code that can fail. `callback()` is `noexcept`, so an
+ *   exception that leaves it terminates the application.
  */
 struct edge_triggered_callback
 {
   /**
-   * @brief The callback invoked after an edge trigger on a pin has occurred
+   * @brief Called when the pin's voltage changes in the configured direction
    *
    * @param p_state - the current logical state of the pin
    */
@@ -69,14 +74,36 @@ protected:
  *   - rising edge: the pin reads a transitions from LOW to HIGH
  *   - both: the pin reads any state change
  *
- * Contract: at most ONE subscriber at a time. Subscribing while one is active
- * throws hal::subscription_busy.
+ * Usage:
  *
- * Interrupt context: never call on_trigger() from an interrupt service routine,
- * including from inside a callback, and never destroy, reset() or assign a
- * subscription there. To change behavior, change state inside the callback
- * object. To swap callbacks, reset() the subscription, then assign it a new one
- * from outside of interrupt context.
+ * ```cpp
+ * class press_counter final : public hal::edge_triggered_callback
+ * {
+ * public:
+ *   std::atomic<int> presses = 0;
+ *
+ * private:
+ *   void callback(bool) noexcept override
+ *   {
+ *     presses = presses + 1;
+ *   }
+ * };
+ *
+ * press_counter counter;
+ * button.configure({ .trigger = hal::edge_trigger::falling });
+ * // Call counter.callback() each time the pin goes from high to low
+ * auto const subscription = button.on_trigger(counter);
+ * ```
+ *
+ * An `edge_triggered_interrupt` holds one callback at a time. If it already has
+ * one, then `on_trigger()` throws `hal::subscription_busy`. To replace a
+ * callback, call `reset()` on its subscription, then call `on_trigger()` with
+ * the new one.
+ *
+ * Never do these in an interrupt handler or a callback:
+ *
+ * - call `on_trigger()`
+ * - assign, `reset()` or destroy a subscription
  */
 class edge_triggered_interrupt
 {
@@ -115,16 +142,12 @@ public:
    *
    * Any state transitions before this is called are lost.
    *
-   * The registration is permanent: the subscriber slot stays taken for the rest
-   * of the program.
+   * The callback can't be removed or replaced.
    *
-   * @warning Never call on_trigger() from an interrupt service routine,
-   * including from inside a callback. It throws `hal::subscription_busy` if a
-   * subscriber is already registered, and an exception cannot unwind out of
-   * an interrupt service routine.
+   * @pre Not called from an interrupt handler or a callback.
    *
    * @param p_callback - callback with static storage duration
-   * @throws hal::subscription_busy - if a subscriber is already registered
+   * @throws hal::subscription_busy - if a callback is already registered
    */
   void on_trigger(static_ref<edge_triggered_callback> p_callback)
   {
@@ -136,15 +159,12 @@ public:
    *
    * Any state transitions before this is called are lost.
    *
-   * @warning Never call on_trigger() from an interrupt service routine,
-   * including from inside a callback. It throws `hal::subscription_busy` if a
-   * subscriber is already registered, and an exception cannot unwind out of
-   * an interrupt service routine. Destroy the returned subscription outside
-   * of interrupt context too.
+   * @pre Not called from an interrupt handler or a callback.
    *
    * @param p_callback - callback to invoke when the trigger condition occurs
-   * @return subscription - unregisters the callback when destroyed
-   * @throws hal::subscription_busy - if a subscriber is already registered
+   * @return subscription - removes the callback when destroyed. Don't destroy
+   * it in an interrupt handler or a callback.
+   * @throws hal::subscription_busy - if a callback is already registered
    */
   subscription on_trigger(edge_triggered_callback& p_callback
                           [[clang::lifetimebound]]) [[clang::lifetimebound]]
@@ -159,27 +179,35 @@ protected:
 
 private:
   virtual void driver_configure(settings const& p_settings) = 0;
-  /// Store the callback. Throw hal::subscription_busy if one is already set.
+  /// Store the callback. Throw hal::subscription_busy if one is already
+  /// registered.
   virtual void driver_on_trigger(edge_triggered_callback& p_callback) = 0;
-  /// Clear the callback. Called from a destructor; must not throw. The store
-  /// must be atomic with respect to the ISR (single word store, or mask IRQ).
+  /// Remove the callback. The interrupt can happen at any time, so remove it
+  /// with a single word store or while the interrupt is disabled.
   virtual void driver_clear_trigger() noexcept = 0;
 };
 
 /**
- * @brief Callback object invoked by a `timed_interrupt`
+ * @brief Callback that a `hal::timed_interrupt` calls when its time is up
  *
- * The callback runs in interrupt context. It must be short, must not block,
- * and must not throw: an exception cannot unwind out of an interrupt service
- * routine. It may call `timed_interrupt::schedule()` and
- * `timed_interrupt::cancel()` to re-arm or stop the timer. It must not call
- * on_expire(), or destroy its own subscription or owner, from inside the
- * callback.
+ * When the timer expires, the CPU pauses the running code and jumps to the
+ * driver's interrupt handler, which calls `callback()`. The paused code
+ * continues after the interrupt handler returns.
+ *
+ * Rules for the callback:
+ *
+ * - Keep it short and never wait in it. The paused code can't continue until
+ *   it returns.
+ * - Avoid exceptions and code that can fail. `callback()` is `noexcept`, so an
+ *   exception that leaves it terminates the application.
+ *
+ * The callback can call `timed_interrupt::schedule()` to start the timer again
+ * and `timed_interrupt::cancel()` to stop it.
  */
 struct timed_callback
 {
   /**
-   * @brief Invoked by the timer's interrupt each time the timer expires
+   * @brief Called each time the timer expires
    */
   virtual void callback() noexcept = 0;
 
@@ -217,15 +245,37 @@ enum class timer_mode : u8
  * holdable in a std::chrono::nanosecond type. sub-nanosecond tick periods are
  * not allowed.
  *
- * Contract: at most ONE registered callback at a time. Registering while one
- * is active throws hal::subscription_busy.
+ * Usage:
  *
- * Interrupt context: schedule(), cancel() and scheduled() may be called from an
- * interrupt service routine, including from inside the callback, to re-arm or
- * stop the timer. Never call on_expire() from an interrupt service routine, and
- * never destroy, reset() or assign a subscription there. To change behavior,
- * change state inside the callback object. To swap callbacks, reset() the
- * subscription, then assign it a new one from outside of interrupt context.
+ * ```cpp
+ * class ticker final : public hal::timed_callback
+ * {
+ * public:
+ *   std::atomic<int> ticks = 0;
+ *
+ * private:
+ *   void callback() noexcept override
+ *   {
+ *     ticks = ticks + 1;
+ *   }
+ * };
+ *
+ * ticker counter;
+ * auto const subscription = timer.on_expire(counter);
+ * // Call counter.callback() every 10 ms
+ * timer.schedule(10ms, hal::timer_mode::periodic);
+ * ```
+ *
+ * A `timed_interrupt` holds one callback at a time. If it already has one, then
+ * `on_expire()` throws `hal::subscription_busy`. To replace a callback, call
+ * `reset()` on its subscription, then call `on_expire()` with the new one.
+ *
+ * Never do these in an interrupt handler or a callback:
+ *
+ * - call `on_expire()`
+ * - assign, `reset()` or destroy a subscription
+ *
+ * `schedule()`, `cancel()` and `scheduled()` can be called in both.
  */
 class timed_interrupt
 {
@@ -233,7 +283,7 @@ public:
   /**
    * @brief Determine if the timer is currently armed
    *
-   * Safe to call from interrupt context.
+   * This can be called from an interrupt handler or a callback.
    *
    * @return true - if the timer is armed and has not expired yet, or is armed
    * in periodic mode. false otherwise.
@@ -256,10 +306,10 @@ public:
    * of 2.5ms after 3ms. Waiters that time out with this timer rely on it: a
    * timeout that ends early can fail an operation that would have finished.
    *
-   * Safe to call from interrupt context, including from inside the callback,
-   * as long as the delay is one the timer can achieve. An unachievable delay
-   * throws, and an exception cannot unwind out of an interrupt service
-   * routine.
+   * This can be called from an interrupt handler or a callback. If the timer
+   * can't achieve the delay, then this throws. An exception that leaves the
+   * callback terminates the application, so only use delays that the timer
+   * supports there.
    *
    * @param p_delay - the amount of time until the timer expires
    * @param p_mode - whether the timer expires once or repeatedly, see
@@ -275,8 +325,7 @@ public:
    * @brief Stop the timer if it is armed
    *
    * Does nothing if the timer is not armed. The registered callback stays
-   * registered. Safe to call from interrupt context, including from inside
-   * the callback.
+   * registered. This can be called from an interrupt handler or a callback.
    */
   void cancel() noexcept
   {
@@ -286,14 +335,10 @@ public:
   /**
    * @brief Register a callback for the rest of the program
    *
-   * The registration is permanent: the callback slot stays taken for the rest
-   * of the program. The timer can still be armed and stopped any number of
-   * times with schedule() and cancel().
+   * The callback can't be removed or replaced. `schedule()` and `cancel()`
+   * still start and stop the timer.
    *
-   * @warning Never call on_expire() from an interrupt service routine,
-   * including from inside a callback. It throws `hal::subscription_busy` if a
-   * callback is already registered, and an exception cannot unwind out of an
-   * interrupt service routine.
+   * @pre Not called from an interrupt handler or a callback.
    *
    * @param p_callback - callback with static storage duration
    * @throws hal::subscription_busy - if a callback is already registered
@@ -308,15 +353,11 @@ public:
    *
    * Destroying the subscription also cancels the timer if it is armed.
    *
-   * @warning Never call on_expire() from an interrupt service routine,
-   * including from inside a callback. It throws `hal::subscription_busy` if a
-   * callback is already registered, and an exception cannot unwind out of an
-   * interrupt service routine. Destroy the returned subscription outside of
-   * interrupt context too.
+   * @pre Not called from an interrupt handler or a callback.
    *
    * @param p_callback - callback to invoke each time the timer expires
-   * @return subscription - cancels the timer and unregisters the callback when
-   * destroyed
+   * @return subscription - cancels the timer and removes the callback when
+   * destroyed. Don't destroy it in an interrupt handler or a callback.
    * @throws hal::subscription_busy - if a callback is already registered
    */
   subscription on_expire(timed_callback& p_callback [[clang::lifetimebound]])
@@ -331,15 +372,16 @@ protected:
 
 private:
   virtual bool driver_scheduled() = 0;
-  /// Arm or restart the timer. Must be callable from interrupt context.
+  /// Arm or restart the timer. Must work when called from an interrupt handler.
   virtual void driver_schedule(time_duration p_delay, timer_mode p_mode) = 0;
-  /// Stop the timer. Must be callable from interrupt context; must not throw.
+  /// Stop the timer. Must work when called from an interrupt handler.
   virtual void driver_cancel() noexcept = 0;
-  /// Store the callback. Throw hal::subscription_busy if one is already set.
+  /// Store the callback. Throw hal::subscription_busy if one is already
+  /// registered.
   virtual void driver_on_expire(timed_callback& p_callback) = 0;
-  /// Stop the timer and clear the callback. Called from a destructor; must not
-  /// throw. The store must be atomic with respect to the ISR (single word
-  /// store, or mask IRQ).
+  /// Stop the timer and remove the callback. The interrupt can happen at any
+  /// time, so remove the callback with a single word store or while the
+  /// interrupt is disabled.
   virtual void driver_clear_expire() noexcept = 0;
 };
 }  // namespace hal::inline v5
