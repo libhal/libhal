@@ -481,17 +481,25 @@ export struct lpm_support
 };
 
 /**
- * @brief Callback object invoked by a `control_endpoint` on bus events
+ * @brief Callback that a `hal::usb::control_endpoint` calls on bus events
  *
- * The callback runs in interrupt context. It must be short, must not block,
- * and must not throw: an exception cannot unwind out of an interrupt service
- * routine. Do not call endpoint APIs from within the callback; latch the event
- * and handle it from the enumerator's own context.
+ * When a bus event occurs, the CPU pauses the running code and jumps to the
+ * driver's interrupt handler, which calls `callback()`. The paused code
+ * continues after the interrupt handler returns.
+ *
+ * Rules for the callback:
+ *
+ * - Keep it short and never wait in it. The paused code can't continue until
+ *   it returns.
+ * - Avoid exceptions and code that can fail. `callback()` is `noexcept`, so an
+ *   exception that leaves it terminates the application.
+ * - Don't call the functions of any endpoint in it. Save the event, and let the
+ *   enumerator process it after the callback returns.
  */
 export struct bus_event_callback
 {
   /**
-   * @brief Invoked when a bus-level event occurs
+   * @brief Called when a bus event occurs
    *
    * @param p_event - the bus event that occurred
    */
@@ -516,14 +524,70 @@ protected:
  * - Responding to standard USB requests
  * - Sending and receiving control data
  *
- * Contract: at most ONE subscriber at a time. Subscribing while one is active
- * throws hal::subscription_busy.
+ * Usage:
  *
- * Interrupt context: never call on_bus_event() from an interrupt service
- * routine, including from inside a callback, and never destroy, reset() or
- * assign a subscription there. To change behavior, change state inside the
- * callback object. To swap callbacks, reset() the subscription, then assign it
- * a new one from outside of interrupt context.
+ * ```cpp
+ * // Saves the bus events until the application's loop processes them
+ * class saved_events final : public hal::usb::bus_event_callback
+ * {
+ * public:
+ *   std::atomic<bool> reset = false;
+ *   std::atomic<bool> setup_packet = false;
+ *
+ * private:
+ *   void callback(hal::usb::bus_event p_event) noexcept override
+ *   {
+ *     if (p_event == hal::usb::bus_event::reset) {
+ *       reset = true;
+ *     } else if (p_event == hal::usb::bus_event::setup_packet) {
+ *       setup_packet = true;
+ *     }
+ *   }
+ * };
+ *
+ * saved_events events;
+ * auto const subscription = control.on_bus_event(events);
+ * control.connect(true);
+ *
+ * while (true) {
+ *   if (events.reset) {
+ *     events.reset = false;
+ *     control.connect(true);  // connect again after each reset
+ *   }
+ *   if (events.setup_packet) {
+ *     events.setup_packet = false;
+ *
+ *     hal::usb::setup_packet request;
+ *     auto const bytes_read = control.read(mem::scatter_span<hal::byte>{
+ *       std::span<hal::byte>(request.raw_request_bytes) });
+ *
+ *     if (bytes_read == 8 and
+ *         determine_standard_request(request) ==
+ *           hal::usb::standard_request_types::set_address) {
+ *       control.write({}, 50ms);  // accept the request first
+ *       control.set_address(request.value_bytes()[0]);
+ *     } else {
+ *       control.stall(true);  // reject every other request
+ *     }
+ *   }
+ * }
+ * ```
+ *
+ * This is the start of an enumerator, the code that tells the host what the
+ * device is. A complete one also answers requests such as `get_descriptor`. For
+ * more examples, see `hal::usb::enumerator` in
+ * [libhal-usb](https://github.com/libhal/libhal-usb). You can use it, or write
+ * your own.
+ *
+ * A `control_endpoint` holds one callback at a time. If it already has one,
+ * then `on_bus_event()` throws `hal::subscription_busy`. To replace a callback,
+ * call `reset()` on its subscription, then call `on_bus_event()` with the new
+ * one.
+ *
+ * Never do these in an interrupt handler or a callback:
+ *
+ * - call `on_bus_event()`
+ * - assign, `reset()` or destroy a subscription
  */
 export class control_endpoint : public endpoint
 {
@@ -613,19 +677,14 @@ public:
   /**
    * @brief Register a callback invoked when a bus-level event occurs
    *
-   * Used by the enumerator to learn about USB bus events. The enumerator
-   * typically latches the event in its callback and processes it later from
-   * its own `poll()`/task context, outside of the interrupt.
+   * The enumerator uses this to find out about USB bus events.
    *
-   * @warning Never call on_bus_event() from an interrupt service routine,
-   * including from inside a callback. It throws `hal::subscription_busy` if a
-   * subscriber is already registered, and an exception cannot unwind out of
-   * an interrupt service routine. Destroy the returned subscription outside
-   * of interrupt context too.
+   * @pre Not called from an interrupt handler or a callback.
    *
    * @param p_callback - the callback to invoke
-   * @return subscription - unregisters the callback when destroyed
-   * @throws hal::subscription_busy - if a subscriber is already registered
+   * @return subscription - removes the callback when destroyed. Don't destroy
+   * it in an interrupt handler or a callback.
+   * @throws hal::subscription_busy - if a callback is already registered
    */
   subscription on_bus_event(bus_event_callback& p_callback
                             [[clang::lifetimebound]]) [[clang::lifetimebound]]
@@ -637,16 +696,12 @@ public:
   /**
    * @brief Register a callback for the rest of the program
    *
-   * The registration is permanent: the subscriber slot stays taken for the rest
-   * of the program.
+   * The callback can't be removed or replaced.
    *
-   * @warning Never call on_bus_event() from an interrupt service routine,
-   * including from inside a callback. It throws `hal::subscription_busy` if a
-   * subscriber is already registered, and an exception cannot unwind out of
-   * an interrupt service routine.
+   * @pre Not called from an interrupt handler or a callback.
    *
    * @param p_callback - callback with static storage duration
-   * @throws hal::subscription_busy - if a subscriber is already registered
+   * @throws hal::subscription_busy - if a callback is already registered
    */
   void on_bus_event(static_ref<bus_event_callback> p_callback)
   {
@@ -748,10 +803,11 @@ private:
   virtual void driver_write(mem::scatter_span<byte const> p_data,
                             time_duration p_time_limit) = 0;
   virtual usize driver_read(mem::scatter_span<byte> p_buffer) = 0;
-  /// Store the callback. Throw hal::subscription_busy if one is already set.
+  /// Store the callback. Throw hal::subscription_busy if one is already
+  /// registered.
   virtual void driver_on_bus_event(bus_event_callback& p_callback) = 0;
-  /// Clear the callback. Called from a destructor; must not throw. The store
-  /// must be atomic with respect to the ISR (single word store, or mask IRQ).
+  /// Remove the callback. The interrupt can happen at any time, so remove it
+  /// with a single word store or while the interrupt is disabled.
   virtual void driver_clear_bus_event() noexcept = 0;
   virtual void driver_remote_wakeup_enable(bool) = 0;
   virtual bool driver_remote_wakeup_granted() = 0;
@@ -812,15 +868,24 @@ private:
 };
 
 /**
- * @brief Callback object invoked by an `out_endpoint` when data is available
+ * @brief Callback that a `hal::usb::out_endpoint` calls when data is available
  *
- * The callback runs in interrupt context. It must be short, must not block,
- * and must not throw: an exception cannot unwind out of an interrupt service
- * routine. Read the data with `out_endpoint::read()` outside of the callback.
+ * When the endpoint receives data, the CPU pauses the running code and jumps to
+ * the driver's interrupt handler, which calls `callback()`. The paused code
+ * continues after the interrupt handler returns.
+ *
+ * Rules for the callback:
+ *
+ * - Keep it short and never wait in it. The paused code can't continue until
+ *   it returns.
+ * - Avoid exceptions and code that can fail. `callback()` is `noexcept`, so an
+ *   exception that leaves it terminates the application.
+ * - Don't call `out_endpoint::read()` in it. Read the data after the callback
+ *   returns.
  */
 export struct receive_callback
 {
-  /// Invoked when data is available in the OUT endpoint
+  /// Called when data is available in the OUT endpoint
   virtual void callback() noexcept = 0;
 
 protected:
@@ -835,14 +900,47 @@ protected:
  * common APIs. It is not meant to be used directly by drivers. Use the
  * interfaces that inherit from this interface.
  *
- * Contract: at most ONE subscriber at a time. Subscribing while one is active
- * throws hal::subscription_busy.
+ * Usage:
  *
- * Interrupt context: never call on_receive() from an interrupt service routine,
- * including from inside a callback, and never destroy, reset() or assign a
- * subscription there. To change behavior, change state inside the callback
- * object. To swap callbacks, reset() the subscription, then assign it a new one
- * from outside of interrupt context.
+ * ```cpp
+ * class data_flag final : public hal::usb::receive_callback
+ * {
+ * public:
+ *   std::atomic<bool> available = false;
+ *
+ * private:
+ *   void callback() noexcept override
+ *   {
+ *     available = true;
+ *   }
+ * };
+ *
+ * data_flag data;
+ * auto const subscription = bulk_out.on_receive(data);
+ * std::array<hal::byte, 64> buffer{};
+ *
+ * // In the application's loop
+ * if (data.available) {
+ *   data.available = false;
+ *   // Read until the endpoint is empty, so that it can receive more data
+ *   while (auto const count = bulk_out.read(
+ *            mem::scatter_span<hal::byte>{ std::span<hal::byte>(buffer) })) {
+ *     process(std::span(buffer).first(count));
+ *   }
+ * }
+ * ```
+ *
+ * For more examples, see `hal::usb::cdc_serial` in
+ * [libhal-usb](https://github.com/libhal/libhal-usb).
+ *
+ * An `out_endpoint` holds one callback at a time. If it already has one, then
+ * `on_receive()` throws `hal::subscription_busy`. To replace a callback, call
+ * `reset()` on its subscription, then call `on_receive()` with the new one.
+ *
+ * Never do these in an interrupt handler or a callback:
+ *
+ * - call `on_receive()`
+ * - assign, `reset()` or destroy a subscription
  */
 export class out_endpoint : public endpoint
 {
@@ -856,15 +954,12 @@ public:
    * become valid once again and can ACK the host if it wants to transmit more
    * data.
    *
-   * @warning Never call on_receive() from an interrupt service routine,
-   * including from inside a callback. It throws `hal::subscription_busy` if a
-   * subscriber is already registered, and an exception cannot unwind out of
-   * an interrupt service routine. Destroy the returned subscription outside
-   * of interrupt context too.
+   * @pre Not called from an interrupt handler or a callback.
    *
    * @param p_callback - the callback to invoke
-   * @return subscription - unregisters the callback when destroyed
-   * @throws hal::subscription_busy - if a subscriber is already registered
+   * @return subscription - removes the callback when destroyed. Don't destroy
+   * it in an interrupt handler or a callback.
+   * @throws hal::subscription_busy - if a callback is already registered
    */
   subscription on_receive(receive_callback& p_callback [[clang::lifetimebound]])
     [[clang::lifetimebound]]
@@ -876,16 +971,12 @@ public:
   /**
    * @brief Register a callback for the rest of the program
    *
-   * The registration is permanent: the subscriber slot stays taken for the rest
-   * of the program.
+   * The callback can't be removed or replaced.
    *
-   * @warning Never call on_receive() from an interrupt service routine,
-   * including from inside a callback. It throws `hal::subscription_busy` if a
-   * subscriber is already registered, and an exception cannot unwind out of
-   * an interrupt service routine.
+   * @pre Not called from an interrupt handler or a callback.
    *
    * @param p_callback - callback with static storage duration
-   * @throws hal::subscription_busy - if a subscriber is already registered
+   * @throws hal::subscription_busy - if a callback is already registered
    */
   void on_receive(static_ref<receive_callback> p_callback)
   {
@@ -917,10 +1008,11 @@ public:
   }
 
 private:
-  /// Store the callback. Throw hal::subscription_busy if one is already set.
+  /// Store the callback. Throw hal::subscription_busy if one is already
+  /// registered.
   virtual void driver_on_receive(receive_callback& p_callback) = 0;
-  /// Clear the callback. Called from a destructor; must not throw. The store
-  /// must be atomic with respect to the ISR (single word store, or mask IRQ).
+  /// Remove the callback. The interrupt can happen at any time, so remove it
+  /// with a single word store or while the interrupt is disabled.
   virtual void driver_clear_receive() noexcept = 0;
   virtual usize driver_read(mem::scatter_span<byte> p_buffer) = 0;
 };
