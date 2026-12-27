@@ -27,12 +27,19 @@ namespace hal::inline v5 {
  * Use this interface for devices and peripherals that can convert analog
  * voltage signals into a digital number.
  *
- * ADC peripheral only know the proportion of a voltage signal relative to a Vss
- * (negative reference) and a Vcc (positive reference) and thus cannot describe
- * the voltage directly.
+ * An ADC only knows the proportion of a voltage between Vss (negative
+ * reference) and Vcc (positive reference), and not the voltage itself. A
+ * reading is therefore a percentage.
  *
  * This interface is meant for ADCs of 16-bits and below. Most common ADCs fall
  * into this category.
+ *
+ * Usage:
+ *
+ * ```cpp
+ * // A knob that sets the brightness of an LED
+ * led.duty_cycle(knob.read());
+ * ```
  */
 export class adc16
 {
@@ -40,24 +47,19 @@ public:
   /**
    * @brief Sample the analog to digital converter and return the result
    *
-   * Is guaranteed by the implementing driver to be between 0 and 65535
-   * (0xFFFF). The value representing the voltage measured by the ADC from Vss
-   * (negative reference) to Vcc (positive reference).
+   * The reading is proportional to the voltage: 0% is Vss (negative reference)
+   * and 100% is Vcc (positive reference). With Vss at 0 V and Vcc at 5 V, a
+   * reading of 50% means 2.5 V.
    *
-   * For example, if Vss is 0V (gnd) and Vcc is 5V then a value of 32767
-   * (0x7FFF) (half of 65535) would mean a measured voltage of 2.5V.
+   * `value()` gives the reading as an integer from 0 to 65535 (0xFFFF), for
+   * calculations such as an average.
    *
-   * In the case where there ADC's resolution is below 16-bits, the
-   * implementation is required to perform bit upscaling via bit duplications.
+   * If the ADC's resolution is below 16 bits, the implementation is required
+   * to upscale the sample by duplicating its bits. For example, a sample of
+   * 0x5A from an 8-bit ADC becomes 0x5A5A: the sample is shifted to the most
+   * significant bits of the u16, then its bits are repeated in the lower bits.
    *
-   * For example consider an 8-bit ADC returning a sample of 0x5A. This would be
-   * upscaled to 0x5A5A by shifting the value to the MSB of the u16, then
-   * duplicating the bits to lower 8-bits. This can be done with any bit width
-   * ADC.
-   *
-   * For a 10-bit ADC the bit pattern in the u16 value would look like the
-   * following if we denote each bit of the 10-bit ADC with aX where X is the
-   * sampled bit's value.
+   * For a 10-bit ADC, where aX is bit X of the sample, the u16 is:
    *
    * ```
    * u16 content = [ a9 a8 a7 a6 a5 a4 a3 a2 a1 a0 | a9 a8 a7 a6 a5 a4 ]
@@ -65,13 +67,13 @@ public:
    * ```
    *
    * Using this upscaling method is fast, reduces proportionality distortion and
-   * ensures that an ADC sample of 0 results in a u16 value of zero and a
-   * sample of all 1s, the maximum adc sample value, will return as 0xFFFF (the
-   * maximum value for a u16 integer).
+   * ensures that a sample of 0 results in 0% and a sample of all 1s, the
+   * maximum sample of the ADC, results in 100%.
    *
-   * @return u16 - the sampled adc value upscaled to u16
+   * @return upercent16 - the sampled voltage, as a percentage of the range from
+   * Vss to Vcc
    */
-  [[nodiscard]] u16 read()
+  [[nodiscard]] upercent16 read()
   {
     return driver_read();
   }
@@ -80,53 +82,9 @@ protected:
   ~adc16() = default;
 
 private:
-  virtual u16 driver_read() = 0;
+  virtual upercent16 driver_read() = 0;
 };
 
-/**
- * @brief 24-bit Analog to Digital Converter (ADC) hardware abstraction
- * interface.
- *
- * Use this interface for devices and peripherals that can convert analog
- * voltage signals into a digital number.
- *
- * ADC peripheral only know the proportion of a voltage signal relative to a Vss
- * (negative reference) and a Vcc (positive reference) and thus cannot describe
- * the voltage directly.
- *
- * This interface is meant for ADCs with precision of 17-bits to 24-bits. This
- * is interface is meant for high precision ADCs
- *
- */
-export class adc24
-{
-public:
-  /**
-   * @brief Sample the analog to digital converter and return the result
-   *
-   * Is guaranteed by the implementing driver to be between 0 and 16777215.
-   * The value representing the voltage measured by the ADC from Vss (negative
-   * reference) to Vcc (positive reference).
-   *
-   * For example, if Vss is 0V (gnd) and Vcc is 5V then a value of 8388607 (half
-   * of 16777215) would mean a measured voltage of 2.5V.
-   *
-   * See `hal::adc16` for details about how ADCs with precision below 24 are
-   * upscaled to match the necessary precision.
-   *
-   * @return u32 - the sampled adc value upscaled to 24-bits
-   */
-  [[nodiscard]] u32 read()
-  {
-    return driver_read();
-  }
-
-protected:
-  ~adc24() = default;
-
-private:
-  virtual u32 driver_read() = 0;
-};
 /**
  * @brief 16-bit Digital to Analog Converter (DAC) hardware abstraction
  * interface.
