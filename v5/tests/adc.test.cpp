@@ -21,10 +21,10 @@ namespace {
 class test_adc16 : public hal::adc16
 {
 public:
-  constexpr static hal::u16 returned_position = ((1U << 16U) - 1U) / 2U;
+  constexpr static hal::upercent16 returned_position{ hal::scale{ 1, 2 } };
 
 private:
-  hal::u16 driver_read() override
+  hal::upercent16 driver_read() override
   {
     return returned_position;
   }
@@ -42,37 +42,11 @@ void adc16_test() noexcept
     auto sample = test.read();
 
     // Verify
-    expect(that % test_adc16::returned_position == sample);
+    static_assert(std::is_same_v<decltype(sample), hal::upercent16>);
+    expect(test_adc16::returned_position == sample);
+    expect(that % 32'768 == sample.value());
   };
 };
-
-class test_adc24 : public hal::adc24
-{
-public:
-  constexpr static hal::u32 returned_position = ((1U << 24U) - 1U) / 2U;
-
-private:
-  hal::u32 driver_read() override
-  {
-    return returned_position;
-  }
-};
-
-void adc24_test() noexcept
-{
-  using namespace boost::ut;
-
-  "::read()"_test = [&]() {
-    // Setup
-    test_adc24 test;
-
-    // Exercise
-    auto sample = test.read();
-
-    // Verify
-    expect(that % test_adc24::returned_position == sample);
-  };
-}
 
 /// Keeps the level it was last written
 class test_dac16 final : public hal::dac16
@@ -314,7 +288,6 @@ void stream_dac16_test()
 int main()
 {
   adc16_test();
-  adc24_test();
   dac16_test();
   stream_adc16_test();
   stream_dac16_test();
