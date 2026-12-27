@@ -163,7 +163,10 @@ public:
    *         a critical fault in the bus has occurred. A call to `bus_on()`
    *         will need to be issued to attempt to talk on the bus again. See
    *         `bus_on()` for more details.
-   *
+   * @throws hal::timed_out - if there was no room for the message within the
+   *         implementation's time limit. This can happen if earlier messages
+   *         can't be sent, for example, because no other device acknowledges
+   *         them.
    */
   void send(can_message const& p_message)
   {
