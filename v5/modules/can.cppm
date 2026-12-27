@@ -356,9 +356,10 @@ protected:
  * - call `on_receive()`
  * - assign, `reset()` or destroy a subscription
  *
- * If a CAN driver can't get an interrupt for each received message, then it
- * shouldn't implement this interface. Its users can poll
- * `can_transceiver::receive_count()` and `can_transceiver::receive_buffer()`.
+ * Some CAN drivers don't provide a `can_interrupt`, because their hardware
+ * can't interrupt the CPU when a message is received. With those drivers, call
+ * `can_transceiver::receive_count()` regularly. If the count has changed, then
+ * there are new messages in `can_transceiver::receive_buffer()`.
  */
 export class can_interrupt
 {
