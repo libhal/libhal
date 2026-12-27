@@ -257,30 +257,23 @@ export [[nodiscard]] constexpr bool operator&(serial_event p_events,
 }
 
 /**
- * @brief Callback that a `hal::serial_interrupt` calls on receive events
+ * @brief Callback object invoked by a `serial_interrupt` on receive events
  *
- * When a requested event occurs, the CPU pauses the running code and jumps to
- * the driver's interrupt handler, which calls `callback()`. The paused code
- * continues after the interrupt handler returns.
+ * The callback runs in interrupt context. It must be short, must not block,
+ * and must not throw: an exception cannot unwind out of an interrupt service
+ * routine. Read data through `serial::receive_buffer()` outside of the
+ * callback. The exception is a driver that turns the data into something else,
+ * such as CAN messages, and has a callback of its own to call.
  *
- * Rules for the callback:
- *
- * - Keep it short and never wait in it. The paused code can't continue until
- *   it returns.
- * - Avoid exceptions and code that can fail. `callback()` is `noexcept`, so an
- *   exception that leaves it terminates the application.
- * - Read the received data with `serial::receive_buffer()` outside of the
- *   callback. Only a driver that converts the data, for example to CAN
- *   messages, reads it in the callback, to call a callback of its own.
- * - Use `std::atomic` or `std::atomic_thread_fence()` to share data with the
- *   rest of the program. On a computer or a chip with several cores, the
- *   callback can run at the same time as other code, and
- *   `std::atomic_signal_fence()` doesn't protect against that.
+ * On a computer or a chip with several cores, the callback can run at the same
+ * time as the rest of the program, instead of pausing it. Share data with it
+ * through `std::atomic` or `std::atomic_thread_fence()`, not
+ * `std::atomic_signal_fence()`.
  */
 export struct serial_receive_callback
 {
   /**
-   * @brief Called when one or more serial receive conditions occur
+   * @brief Invoked when one or more serial receive conditions occur
    *
    * @param p_events - the conditions that occurred, as bit flags. Never zero,
    * and only ever flags that were requested in
@@ -316,36 +309,14 @@ protected:
  * not have to. If the application falls a whole buffer behind, unread data is
  * overwritten without notice.
  *
- * Usage:
+ * Contract: at most ONE subscriber at a time. Subscribing while one is active
+ * throws hal::subscription_busy.
  *
- * ```cpp
- * class message_flag final : public hal::serial_receive_callback
- * {
- * public:
- *   std::atomic<bool> ready = false;
- *
- * private:
- *   void callback(hal::serial_event) noexcept override
- *   {
- *     ready = true;
- *   }
- * };
- *
- * message_flag message;
- * // Call message.callback() when the other device stops sending
- * auto const subscription =
- *   serial_interrupt.on_receive(message, hal::serial_event::idle);
- * ```
- *
- * A `serial_interrupt` holds one callback at a time. If it already has one,
- * then `on_receive()` throws `hal::subscription_busy`. To replace a callback,
- * call `reset()` on its subscription, then call `on_receive()` with the new
- * one.
- *
- * Never do these in an interrupt handler or a callback:
- *
- * - call `on_receive()`
- * - assign, `reset()` or destroy a subscription
+ * Interrupt context: never call on_receive() from an interrupt service routine,
+ * including from inside a callback, and never destroy, reset() or assign a
+ * subscription there. To change behavior, change state inside the callback
+ * object. To swap callbacks, reset() the subscription, then assign it a new one
+ * from outside of interrupt context.
  */
 export class serial_interrupt
 {
@@ -356,14 +327,18 @@ public:
    * Receive events before a callback is installed are not reported, although
    * the data is still written into the receive buffer.
    *
-   * The callback can't be removed or replaced.
+   * The registration is permanent: the subscriber slot stays taken for the rest
+   * of the program.
    *
-   * @pre Not called from an interrupt handler or a callback.
+   * @warning Never call on_receive() from an interrupt service routine,
+   * including from inside a callback. It throws `hal::subscription_busy` if a
+   * subscriber is already registered, and an exception cannot unwind out of
+   * an interrupt service routine.
    *
    * @param p_callback - callback with static storage duration
    * @param p_events - the conditions to detect. The callback is only invoked
    * with these flags.
-   * @throws hal::subscription_busy - if a callback is already registered
+   * @throws hal::subscription_busy - if a subscriber is already registered
    * @throws hal::operation_not_supported - if the driver cannot detect one or
    * more of the conditions in p_events.
    */
@@ -380,14 +355,17 @@ public:
    * installed are not reported, although the data is still written into the
    * receive buffer.
    *
-   * @pre Not called from an interrupt handler or a callback.
+   * @warning Never call on_receive() from an interrupt service routine,
+   * including from inside a callback. It throws `hal::subscription_busy` if a
+   * subscriber is already registered, and an exception cannot unwind out of
+   * an interrupt service routine. Destroy the returned subscription outside
+   * of interrupt context too.
    *
    * @param p_callback - the callback to invoke
    * @param p_events - the conditions to detect. The callback is only invoked
    * with these flags.
-   * @return subscription - removes the callback when destroyed. Don't destroy
-   * it in an interrupt handler or a callback.
-   * @throws hal::subscription_busy - if a callback is already registered
+   * @return subscription - unregisters the callback when destroyed
+   * @throws hal::subscription_busy - if a subscriber is already registered
    * @throws hal::operation_not_supported - if the driver cannot detect one or
    * more of the conditions in p_events
    */
@@ -404,12 +382,12 @@ protected:
 
 private:
   /// Store the callback and enable detection of p_events. Throw
-  /// hal::subscription_busy if a callback is already registered, or
+  /// hal::subscription_busy if a callback is already set, or
   /// hal::operation_not_supported if any flag in p_events can't be detected.
   virtual void driver_on_receive(serial_receive_callback& p_callback,
                                  serial_event p_events) = 0;
-  /// Remove the callback. The interrupt can happen at any time, so remove it
-  /// with a single word store or while the interrupt is disabled.
+  /// Clear the callback. Called from a destructor; must not throw. The store
+  /// must be atomic with respect to the ISR (single word store, or mask IRQ).
   virtual void driver_clear_receive() noexcept = 0;
 };
 }  // namespace hal::inline v5
