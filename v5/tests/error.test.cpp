@@ -27,6 +27,11 @@ static_assert(
   std::is_base_of_v<hal::exception, hal::resource_unavailable_try_again>);
 static_assert(std::is_base_of_v<hal::exception, hal::broken_pipe>);
 
+// Every thread reserves RAM for its exceptions, so the base class only holds
+// the vtable pointer, the instance and the error code. With 64-bit pointers,
+// the error code is padded to 8 bytes.
+static_assert(sizeof(hal::exception) == 3 * sizeof(void*));
+
 void error_test()
 {
   using namespace boost::ut;
