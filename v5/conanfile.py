@@ -35,7 +35,7 @@ class libhal_conan(ConanFile):
                    "peripherals and devices using modern C++")
     topics = ("peripherals", "hardware", "abstraction", "devices", "hal")
     settings = "compiler", "build_type", "os", "arch"
-    exports_sources = "modules/*", "tests/*", "CMakeLists.txt", "LICENSE"
+    exports_sources = "modules/*", "tests/*", "CMakeLists.txt"
     package_type = "static-library"
     shared = False
 
@@ -78,6 +78,12 @@ class libhal_conan(ConanFile):
         min_version, error_msg = min_versions[compiler_key]
         if Version(version) < min_version:
             raise ConanInvalidConfiguration(error_msg)
+
+    def export_sources(self):
+        # These files are in the root of the repository.
+        root = Path(self.recipe_folder).parent
+        copy(self, "LICENSE", src=root, dst=self.export_sources_folder)
+        copy(self, "NOTICE", src=root, dst=self.export_sources_folder)
 
     def set_version(self):
         # Use latest if not specified via command line
@@ -140,6 +146,9 @@ class libhal_conan(ConanFile):
         cmake.install()
 
         copy(self, "LICENSE",
+             dst=Path(self.package_folder) / "licenses",
+             src=self.source_folder)
+        copy(self, "NOTICE",
              dst=Path(self.package_folder) / "licenses",
              src=self.source_folder)
 
