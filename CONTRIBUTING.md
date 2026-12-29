@@ -15,11 +15,15 @@ with the phrase `.take` in it to get assigned by our github actions.
 2. Commit messages should follow these guidelines here
    https://cbea.ms/git-commit/.
 3. Pull requests should contain a single commit
-4. Pull requests should be small and implement a single feature where possible.
-   If it can be broken up into separate parts it most likely should be.
-5. Each PR should have an associated issue with it. Exceptions are made for very
-   small PRs such as fixing typos, fixing up documentation or removing
-   unnecessary headers.
+4. Pull requests must be small and implement a single feature. If a change has
+   several parts, submit them as a [stack of pull
+   requests](https://docs.github.com/en/pull-requests/get-started/stacked-prs-quickstart),
+   with one pull request for each part. GitHub doesn't support stacks from a
+   fork. If you can't push to the repo, open the pull requests one at a time
+   instead.
+5. Each PR should have an associated issue with it, and the pull requests of a
+   stack can share one. Exceptions are made for very small PRs such as fixing
+   typos, fixing up documentation or removing unnecessary headers.
 
 ### :label: Releases
 
