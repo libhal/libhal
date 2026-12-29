@@ -83,20 +83,12 @@ private:
   {
     static_cast<void>(m_instance);
     static_cast<void>(m_error_code);
-    static_cast<void>(m_reserved0);
-    static_cast<void>(m_reserved1);
-    static_cast<void>(m_reserved2);
-    static_cast<void>(m_reserved3);
   }
 
   void const* m_instance = nullptr;
   // 0 means no std::errc applies
   // NOLINTNEXTLINE(bugprone-invalid-enum-default-initialization)
   std::errc m_error_code{};
-  u32 m_reserved0{};
-  u32 m_reserved1{};
-  u32 m_reserved2{};
-  u32 m_reserved3{};
 };
 
 /**
@@ -114,10 +106,6 @@ public:
     : m_instance(p_instance)
     , m_error_code(p_error_code)
   {
-    static_cast<void>(m_reserved0);
-    static_cast<void>(m_reserved1);
-    static_cast<void>(m_reserved2);
-    static_cast<void>(m_reserved3);
   }
 
   /**
@@ -204,15 +192,6 @@ private:
   // 0 means no std::errc applies
   // NOLINTNEXTLINE(bugprone-invalid-enum-default-initialization)
   std::errc m_error_code{};
-  /// Reserved memory for future use without breaking the ABI
-  /// To keep the layout the same with `exception_abi_origin_v0`, these MUST
-  /// stay u32 into the future. Their names can be changed, and their
-  /// contents can be any format, but they must stay u32 for the
-  /// static_assert check.
-  u32 m_reserved0{};
-  u32 m_reserved1{};
-  u32 m_reserved2{};
-  u32 m_reserved3{};
 };
 
 static_assert(sizeof(exception_abi_origin_v0) == sizeof(exception));

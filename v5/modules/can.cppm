@@ -247,27 +247,7 @@ private:
 };
 
 /**
- * @brief Callback object invoked by a `can_interrupt` when a message arrives
- *
- * The callback runs in interrupt context. It must be short, must not block,
- * and must not throw: an exception cannot unwind out of an interrupt service
- * routine.
- */
-/**
- * @brief Which received messages a `hal::can_interrupt` subscriber is given
- *
- * A message passes when `(message.id & mask) == (id & mask)`. The filter
- * compares IDs only, so it works the same for standard and extended messages.
- * A mask of 0 (the default) passes every message; a mask with every ID bit set
- * passes one ID; a partial mask passes a block of IDs.
- *
- * Since the format is not compared, a standard ID and an extended ID with the
- * same masked bits both pass. Use a mask that covers bits 11 to 28 to keep out
- * extended IDs whose low 11 bits happen to match.
- *
- * This filters in software, after the CAN controller's hardware filters. A
- * message the hardware filters rejected never reaches the subscriber, whatever
- * this filter says.
+ * @brief Selects which messages a `hal::can_receive_callback` receives
  *
  * ```cpp
  * // Every message
@@ -277,6 +257,17 @@ private:
  * // IDs 0x100 to 0x10F, and extended IDs ending in those bits
  * hal::can_receive_filter{ .id = 0x100, .mask = 0x7F0 };
  * ```
+ *
+ * A message passes the filter when `(message.id & mask) == (id & mask)`. Each
+ * 1 bit in `mask` is an ID bit that must match. If `mask` is 0, then every
+ * message passes.
+ *
+ * The filter doesn't check whether an ID is standard or extended. If the bits
+ * selected by `mask` match, then both pass. To keep out extended IDs that end
+ * in the same 11 bits as a standard ID, set bits 11 to 28 of `mask` too.
+ *
+ * The CAN controller's hardware filters come first. If they reject a message,
+ * then it never reaches this filter.
  */
 export struct can_receive_filter
 {
@@ -300,20 +291,31 @@ export struct can_receive_filter
 };
 
 /**
- * @brief Callback interface notified when a CAN message passes a receive filter
+ * @brief Callback that a `hal::can_interrupt` calls when a message is received
  *
- * On a computer or a chip with several cores, the callback can run at the same
- * time as the rest of the program, instead of pausing it. Share data with it
- * through `std::atomic` or `std::atomic_thread_fence()`, not
- * `std::atomic_signal_fence()`.
+ * When a message is received, the CPU pauses the running code and jumps to the
+ * driver's interrupt handler. The interrupt handler calls `callback()` if the
+ * message passes the callback's `hal::can_receive_filter`. The paused code
+ * continues after the interrupt handler returns.
+ *
+ * Rules for the callback:
+ *
+ * - Keep it short and never wait in it. The paused code can't continue until
+ *   it returns.
+ * - Avoid exceptions and code that can fail. `callback()` is `noexcept`, so an
+ *   exception that leaves it terminates the application.
+ * - Use `std::atomic` or `std::atomic_thread_fence()` to share data with the
+ *   rest of the program. On a computer or a chip with several cores, the
+ *   callback can run at the same time as other code, and
+ *   `std::atomic_signal_fence()` doesn't protect against that.
  */
 export struct can_receive_callback
 {
   /**
-   * @brief Invoked when a CAN message has been received
+   * @brief Called when a message passes the filter
    *
-   * @param p_message - the received message. The reference is only valid for
-   * the duration of the callback; copy it if it must be kept.
+   * @param p_message - the received message. The reference is only valid until
+   * the callback returns. Copy the message to keep it.
    */
   virtual void callback(can_message const& p_message) noexcept = 0;
 
@@ -322,26 +324,42 @@ protected:
 };
 
 /**
- * @brief CAN Bus message reception interrupt hardware abstraction
+ * @brief Calls a callback each time a CAN message is received
  *
- * Use this interface to run a callback each time a message is received. The
- * subscriber passes a `hal::can_receive_filter` with its callback, and the
- * callback is only invoked for messages that pass it. The subscriber knows
- * which IDs it handles, so it supplies the filter itself; whoever hands it the
- * `can_interrupt` does not need to know its IDs. Messages must also be
- * accepted by the CAN controller's hardware filters to arrive at all. Drivers
- * that cannot natively signal RX events should not implement this interface;
- * poll `receive_count()` and `receive_buffer()` on `can_transceiver`
- * instead.
+ * Usage:
  *
- * Contract: at most ONE subscriber at a time. Subscribing while one is active
- * throws hal::subscription_busy.
+ * ```cpp
+ * class motor_status final : public hal::can_receive_callback
+ * {
+ * public:
+ *   std::atomic<hal::byte> temperature = 0;
  *
- * Interrupt context: never call on_receive() from an interrupt service routine,
- * including from inside a callback, and never destroy, reset() or assign a
- * subscription there. To change behavior, change state inside the callback
- * object. To swap callbacks, reset() the subscription, then assign it a new one
- * from outside of interrupt context.
+ * private:
+ *   void callback(hal::can_message const& p_message) noexcept override
+ *   {
+ *     temperature = p_message.payload[0];
+ *   }
+ * };
+ *
+ * motor_status status;
+ * // Call status.callback() for each message with the ID 0x120
+ * auto const subscription =
+ *   can_interrupt.on_receive(status, { .id = 0x120, .mask = 0x1FFF'FFFF });
+ * ```
+ *
+ * A `can_interrupt` holds one callback at a time. If it already has one, then
+ * `on_receive()` throws `hal::subscription_busy`. To replace a callback, call
+ * `reset()` on its subscription, then call `on_receive()` with the new one.
+ *
+ * Never do these in an interrupt handler or a callback:
+ *
+ * - call `on_receive()`
+ * - assign, `reset()` or destroy a subscription
+ *
+ * Some CAN drivers don't provide a `can_interrupt`, because their hardware
+ * can't interrupt the CPU when a message is received. With those drivers, call
+ * `can_transceiver::receive_count()` regularly. If the count has changed, then
+ * there are new messages in `can_transceiver::receive_buffer()`.
  */
 export class can_interrupt
 {
@@ -349,21 +367,17 @@ public:
   /**
    * @brief Register a callback for the rest of the program
    *
-   * Messages received before a callback is installed are not reported, although
-   * they are still written into the receive buffer of the associated
+   * The callback can't be removed or replaced.
+   *
+   * The callback isn't called for messages that were received before it was
+   * registered. Those messages still go into the receive buffer of the
    * `can_transceiver`.
    *
-   * The registration is permanent: the subscriber slot stays taken for the rest
-   * of the program.
-   *
-   * @warning Never call on_receive() from an interrupt service routine,
-   * including from inside a callback. It throws `hal::subscription_busy` if a
-   * subscriber is already registered, and an exception cannot unwind out of
-   * an interrupt service routine.
+   * @pre Not called from an interrupt handler or a callback.
    *
    * @param p_callback - callback with static storage duration
    * @param p_filter - the messages to receive; every message by default
-   * @throws hal::subscription_busy - if a subscriber is already registered
+   * @throws hal::subscription_busy - if a callback is already registered
    */
   void on_receive(static_ref<can_receive_callback> p_callback,
                   can_receive_filter p_filter = {})
@@ -374,20 +388,17 @@ public:
   /**
    * @brief Register a callback until the returned subscription is destroyed
    *
-   * The callback is invoked when a message is received. Messages received
-   * before a callback is installed are not reported, although they are still
-   * written into the receive buffer of the associated `can_transceiver`.
+   * The callback isn't called for messages that were received before it was
+   * registered. Those messages still go into the receive buffer of the
+   * `can_transceiver`.
    *
-   * @warning Never call on_receive() from an interrupt service routine,
-   * including from inside a callback. It throws `hal::subscription_busy` if a
-   * subscriber is already registered, and an exception cannot unwind out of
-   * an interrupt service routine. Destroy the returned subscription outside
-   * of interrupt context too.
+   * @pre Not called from an interrupt handler or a callback.
    *
-   * @param p_callback - the callback to invoke
+   * @param p_callback - the callback to call
    * @param p_filter - the messages to receive; every message by default
-   * @return subscription - unregisters the callback when destroyed
-   * @throws hal::subscription_busy - if a subscriber is already registered
+   * @return subscription - removes the callback when destroyed. Don't destroy
+   * it in an interrupt handler or a callback.
+   * @throws hal::subscription_busy - if a callback is already registered
    */
   [[nodiscard]] subscription on_receive(can_receive_callback& p_callback
                                         [[clang::lifetimebound]],
@@ -402,13 +413,13 @@ protected:
   ~can_interrupt() = default;
 
 private:
-  /// Store the callback and its filter. Only invoke the callback for messages
+  /// Store the callback and its filter. Only call the callback for messages
   /// where `p_filter.matches(message)` is true. Throw hal::subscription_busy
-  /// if a callback is already set.
+  /// if a callback is already registered.
   virtual void driver_on_receive(can_receive_callback& p_callback,
                                  can_receive_filter p_filter) = 0;
-  /// Clear the callback. Called from a destructor; must not throw. The store
-  /// must be atomic with respect to the ISR (single word store, or mask IRQ).
+  /// Remove the callback. The interrupt can happen at any time, so remove it
+  /// with a single word store or while the interrupt is disabled.
   virtual void driver_clear_receive() noexcept = 0;
 };
 
