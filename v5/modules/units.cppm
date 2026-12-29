@@ -70,7 +70,7 @@ export using isize = std::intptr_t;
 /// Signed integer capable of holding a pointer.
 export using iptr = std::intptr_t;
 
-/// Floating-point representation shared by physical quantity aliases.
+/// Floating-point representation of `hal::revolutions`.
 export using common_rep_t = float;
 
 /// Type for frequency represented in hertz. We use u32 because sub 1-hertz
@@ -79,39 +79,8 @@ export using common_rep_t = float;
 /// pay for floating point operations on frequency values.
 export using hertz = quantity<si::hertz, u32>;
 
-/// Type for acceleration represented in meters per second squared.
-export using acceleration =
-  quantity<si::metre / pow<2>(si::second), common_rep_t>;
-/// Velocity in metres per second.
-export using velocity = quantity<si::metre / si::second, common_rep_t>;
-
-/// Type for current represented in amps.
-export using amperes = quantity<si::ampere, common_rep_t>;
-
-/// Type for voltage represented in volts.
-export using volts = quantity<si::volt, common_rep_t>;
-
-/// Type for temperature represented in kelvin.
-export using kelvin = quantity<si::kelvin, common_rep_t>;
-
 /// Type for angle represented in proportion of a revolution.
 export using revolutions = quantity<angular::revolution, common_rep_t>;
-
-/// Type for angular velocity represented in revolutions per second
-export using angular_velocity =
-  quantity<angular::revolution / si::second, common_rep_t>;
-
-/// Type for rotational velocity represented in RPMs (revolutions per minute).
-export using rpm = quantity<angular::revolution / si::minute, common_rep_t>;
-
-/// Type for length represented in meters.
-export using meters = quantity<si::metre, common_rep_t>;
-
-/// Type for magnetic flux density represented in teslas.
-export using teslas = quantity<si::tesla, common_rep_t>;
-
-/// Type for torque represented in newton meters.
-export using newton_meter = quantity<si::newton * si::metre, common_rep_t>;
 
 /**
  * @brief Standard gravity, g, exactly 9.80665 m/s²

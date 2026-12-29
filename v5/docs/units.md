@@ -196,43 +196,14 @@ auto const volts = hal::to_volts<float>(reading);    // 3.312 V
 
 ## Floating point quantities
 
-These aliases hold a `float`. No interface takes or returns them. They are for
-calculations in an application, and `hal::to_revolutions()` returns one.
+`hal::to_revolutions()` returns turns as a `float`. No interface takes or
+returns one. To get another quantity as a `float`, use its conversion function,
+such as `hal::to_volts<float>(reading)`.
 
 ```{doxygentypedef} hal::common_rep_t
 ```
 
-```{doxygentypedef} hal::acceleration
-```
-
-```{doxygentypedef} hal::velocity
-```
-
-```{doxygentypedef} hal::amperes
-```
-
-```{doxygentypedef} hal::volts
-```
-
-```{doxygentypedef} hal::kelvin
-```
-
 ```{doxygentypedef} hal::revolutions
-```
-
-```{doxygentypedef} hal::angular_velocity
-```
-
-```{doxygentypedef} hal::rpm
-```
-
-```{doxygentypedef} hal::meters
-```
-
-```{doxygentypedef} hal::teslas
-```
-
-```{doxygentypedef} hal::newton_meter
 ```
 
 ## Percentages and scales
