@@ -30,7 +30,7 @@ public:
   int notify_count = 0;
   int block_count = 0;
   int clear_count = 0;
-  std::vector<hal::time_duration> block_for_timeouts;
+  std::vector<hal::time_duration> timeouts;
   std::vector<hal::time_duration> sleeps;
 
   /// Invoked from inside block()/block_for() to simulate an interrupt firing
@@ -53,9 +53,14 @@ private:
     latched = false;
   }
 
-  bool driver_block_for(hal::time_duration p_timeout) override
+  hal::u64 driver_start_timeout(hal::time_duration p_timeout) override
   {
-    block_for_timeouts.push_back(p_timeout);
+    timeouts.push_back(p_timeout);
+    return 0;
+  }
+
+  bool driver_block_until(timeout&) override
+  {
     if (on_block != nullptr) {
       on_block(*this);
     }
@@ -277,15 +282,14 @@ void notifier_test() noexcept
     // Verify
     expect(timed_out);
     expect(notified);
-    expect(that % 2 == test_waiter.block_for_timeouts.size());
-    expect(test_waiter.block_for_timeouts.at(0) == 10ms);
-    expect(test_waiter.block_for_timeouts.at(1) == 20ms);
+    expect(that % 2 == test_waiter.timeouts.size());
+    expect(test_waiter.timeouts.at(0) == 10ms);
+    expect(test_waiter.timeouts.at(1) == 20ms);
   };
 }
 
-/// A waiter that overrides driver_start_timeout() and driver_block_until(), the
-/// way new waiters do. Like a bare-metal one, it has a single timer. Time only
-/// passes when the context sleeps or works.
+/// A waiter with a single timer, like a bare-metal one. Time only passes when
+/// the context sleeps or works.
 class one_timer_waiter : public hal::blocking_waiter
 {
 public:
@@ -507,26 +511,6 @@ void timeout_test() noexcept
     expect(not done);
     // The first wait ends at the first notification, after 3 ms.
     expect(waiter.now == 13ms);
-  };
-
-  "waiters that only have driver_block_for() still work"_test = []() {
-    // Setup
-    provider_guard guard;
-    hal::notifier notifier;
-    hal::notifier::scope operation(notifier, hal::notifier::no_disarm{});
-
-    // Exercise
-    auto limit = operation.start_timeout(10ms);
-    notifier.notify();
-    bool const notified = operation.block_until(limit);
-    bool const timed_out = not operation.block_until(limit);
-
-    // Verify
-    expect(notified);
-    expect(timed_out);
-    expect(that % 2 == test_waiter.block_for_timeouts.size());
-    expect(test_waiter.block_for_timeouts.at(0) == 10ms);
-    expect(test_waiter.block_for_timeouts.at(1) == 10ms);
   };
 }
 

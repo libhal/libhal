@@ -140,7 +140,8 @@ public:
    */
   [[nodiscard]] bool block_for(time_duration p_timeout)
   {
-    return driver_block_for(p_timeout);
+    auto limit = start_timeout(p_timeout);
+    return block_until(limit);
   }
 
   /**
@@ -268,39 +269,14 @@ private:
   virtual void driver_block() = 0;
 
   /**
-   * @brief Implements `block_for(p_timeout)`.
-   *
-   * Only waiters written before `driver_start_timeout()` existed override
-   * this. New waiters override `driver_start_timeout()` and
-   * `driver_block_until()` instead, which this uses by default.
-   */
-  virtual bool driver_block_for(time_duration p_timeout)
-  {
-    auto limit = start_timeout(p_timeout);
-    return driver_block_until(limit);
-  }
-
-  virtual void driver_sleep_for(time_duration p_duration) = 0;
-  virtual void driver_clear() noexcept = 0;
-
-  // The functions below come last, so that packages built before they were
-  // added still find the ones above in the same place.
-
-  /**
    * @brief Implements `start_timeout()`.
-   *
-   * Override this together with `driver_block_until()`. The default is for
-   * waiters that only have `driver_block_for()`.
    *
    * @param p_timeout - how long until the time runs out. Zero and negative
    * durations run out right away.
    * @return u64 - anything `driver_block_until()` needs to recognize this
    * timeout, passed to it as `timeout::state`
    */
-  virtual u64 driver_start_timeout([[maybe_unused]] time_duration p_timeout)
-  {
-    return 0;
-  }
+  virtual u64 driver_start_timeout(time_duration p_timeout) = 0;
 
   /**
    * @brief Implements `block_until()`.
@@ -314,17 +290,14 @@ private:
    * waiter that can't tell how much time is left then starts the timeout over
    * with `timeout::limit`, and updates `timeout::state`.
    *
-   * The default waits with `driver_block_for()`, so the time starts over on
-   * each call.
-   *
    * @param p_timeout - the timeout, which this may change
    * @return true - a notification was received (or was already latched)
    * @return false - the time ran out
    */
-  virtual bool driver_block_until(timeout& p_timeout)
-  {
-    return driver_block_for(p_timeout.limit);
-  }
+  virtual bool driver_block_until(timeout& p_timeout) = 0;
+
+  virtual void driver_sleep_for(time_duration p_duration) = 0;
+  virtual void driver_clear() noexcept = 0;
 };
 
 /**
