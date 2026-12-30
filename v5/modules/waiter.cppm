@@ -22,65 +22,66 @@ import :steady_clock;
 
 namespace hal::inline v5 {
 /**
- * @brief How a context of execution waits: for a notification, or for time to
- * pass.
+ * @brief Pauses the code that calls it, until a notification arrives or time
+ * has passed.
  *
- * The name means the one who waits, not the one who serves. To wait with a time
- * limit, ask the waiter for the time, add how long to wait, and wait until
- * then:
+ * A notification ends a wait. It usually comes from an interrupt, and means
+ * that the hardware might have finished. If it arrives while nothing is
+ * waiting, it's kept, and the next wait returns immediately. Only one is kept,
+ * however many arrive.
  *
- * ```cpp
- * auto const deadline = waiter.now() + 10ms;
- * bool const notified = waiter.wait_until(deadline);
- * ```
+ * | To wait for | Use |
+ * | --- | --- |
+ * | An amount of time | `sleep_for()` |
+ * | A notification | `wait()` |
+ * | A notification, but not longer than a certain time | `wait_for(time)` |
+ * | An event, such as a finished transfer | `wait_for(time, condition)` |
+ * | Several steps that share one deadline | `now()` and `wait_until()` |
  *
- * Applications rarely use a waiter directly: `hal::sleep_for()` is enough for
- * most of them. Drivers that wait on hardware never hold one either. They hold
- * a `hal::notifier`, which points at the waiter of whichever context is waiting
- * on the driver's operation. Whatever completes the operation (an ISR, an RTOS
- * deferred-interrupt task, a host thread) calls `notify()` through that
- * notifier, which offers nothing that could block.
+ * Most code doesn't use a waiter directly:
  *
- * Implemented by waiter providers: a WFI/sleep based provider on bare metal,
- * an RTOS provider, a fiber provider, or a std-based provider on hosts. Each
- * context of execution (the main loop, a task, a fiber, a thread) owns exactly
- * one waiter, returned by `hal::current_waiter()` while that context
- * is running.
+ * - **Applications** call `hal::sleep_for()`.
+ * - **Drivers** that wait for hardware use a `hal::notifier`. Its
+ *   `hal::notifier::scope` has the same functions as this class, and passes
+ *   notifications from the interrupt to the code that waits.
+ *
+ * Each context of execution, such as the main loop, a thread or a fiber, has
+ * one waiter. `hal::current_waiter()` returns the waiter of the context that
+ * calls it. What a wait does depends on the implementation. For example, a
+ * bare-metal waiter puts the CPU to sleep, and an RTOS waiter runs other
+ * threads.
  *
  * # Lifetime
  *
  * A waiter must have static lifetime, or live for as long as the application
- * that uses it. An interrupt that captured a pointer to a waiter may notify it
- * after the operation that armed it has ended, so a waiter must never be
- * destroyed while any notifier could still reach it.
+ * that uses it. An interrupt can still notify a waiter after the operation that
+ * started the interrupt has ended, so a waiter must never be destroyed while a
+ * notifier could still reach it.
  *
  * # Timing granularity
  *
- * The resolution of every duration passed to this interface is defined by the
- * provider. A provider that can only wait in whole milliseconds waits in whole
- * milliseconds. That is the granularity the system provides.
+ * The implementation determines the resolution of every duration. For example,
+ * an RTOS waiter might only be able to wait in steps of 1 ms.
  *
- * A provider rounds a duration up to its granularity, never down, so a
- * timeout never ends early and a sleep is never shorter than requested. A
- * provider that waits in whole milliseconds waits 3 ms when given 2.5 ms.
- * Drivers rely on this: a timeout that ends early can fail an operation that
- * would have finished.
+ * Durations are always rounded up, so a wait for 2.5 ms then takes 3 ms. A
+ * timeout never ends early, because that could fail an operation that would
+ * have finished in time. It can end late, for example if another thread or an
+ * interrupt is running when the time is up.
  *
  * # Interrupt context
  *
- * None of the blocking APIs may be called from an interrupt service routine.
- * Doing so is a contract violation. Providers are encouraged to detect this
- * and terminate.
+ * @pre Only `notify()` is called from an interrupt. Every other function has to
+ * be called by the context that the waiter belongs to. Implementations are
+ * encouraged to detect a violation and terminate.
  */
 export class waiter
 {
 public:
   /**
-   * @brief A point in time on this waiter's clock, for example a deadline.
+   * @brief A point in time on this waiter's clock, such as a deadline.
    *
-   * It counts from a start that each waiter chooses, so only use a time point
-   * with the waiter that made it, or with one that reads the same clock. The
-   * type can't tell waiters apart.
+   * Only use a time point with the waiter that it came from. Each waiter can
+   * have a different clock.
    */
   using time_point = std::chrono::time_point<waiter, time_duration>;
 
@@ -93,11 +94,7 @@ public:
    * auto const deadline = waiter.now() + 10ms;
    * ```
    *
-   * The time never goes backwards. It moves in steps of the provider's
-   * granularity, and `wait_until()` allows for that, so a deadline made this
-   * way never ends a wait early.
-   *
-   * @return time_point - the current time
+   * @return time_point - the current time. It never goes backwards.
    */
   [[nodiscard]] time_point now()
   {
@@ -105,13 +102,13 @@ public:
   }
 
   /**
-   * @brief Wake the context that waits on this waiter.
+   * @brief End the wait of the context that this waiter belongs to.
    *
-   * If no context is waiting yet, the notification latches and the next call to
-   * `wait()`, `wait_for()` or `wait_until()` returns immediately.
+   * If the context isn't waiting, the notification is kept, and its next call
+   * to `wait()`, `wait_for()` or `wait_until()` returns immediately.
    *
-   * Callable from any context: ISR, task, thread, or another core, as far as
-   * the provider implementing this waiter supports it.
+   * This can be called from an interrupt or another thread, and from another
+   * core if the implementation supports it.
    */
   void notify() noexcept
   {
@@ -119,13 +116,17 @@ public:
   }
 
   /**
-   * @brief Block until notified, or return at once if a notify is latched.
+   * @brief Wait for a notification, with no time limit.
    *
-   * Returning from this function does not prove that the operation being
-   * waited on has completed. A latched notification can be stale, left behind
-   * by an interrupt that fired after an earlier operation ended. Callers must
-   * re-check the completion state of their hardware after this returns and
-   * wait again if the operation is not done.
+   * A notification doesn't prove that the operation has finished. For example,
+   * it can come from an interrupt of an earlier operation. Check the hardware
+   * after each wait, and wait again if it hasn't finished:
+   *
+   * ```cpp
+   * while (not is_finished()) {
+   *   waiter.wait();
+   * }
+   * ```
    */
   void wait()
   {
@@ -133,19 +134,45 @@ public:
   }
 
   /**
-   * @brief Block until notified or until the timeout has elapsed.
+   * @brief Wait for a notification, but not longer than a certain time.
    *
-   * Same semantics as `wait()`, including the requirement to re-check
-   * hardware state after returning, but gives up after `p_timeout`.
+   * For example, this updates a display when new data arrives, and at least
+   * every 100 ms:
    *
-   * Each call starts the time over. To wait in a loop, use `now()` and
-   * `wait_until()`, or pass the condition to `wait_for()`.
+   * ```cpp
+   * hal::notifier data_ready;
    *
-   * @param p_timeout - how long to wait for a notification before giving up.
-   * The wait is never shorter, but may be longer: see "Timing granularity" in
-   * the class description.
-   * @return true - a notification was received (or was already latched)
-   * @return false - the timeout elapsed without a notification
+   * // Called by the interrupt when data arrives
+   * void on_data()
+   * {
+   *   data_ready.notify();
+   * }
+   *
+   * void run_display()
+   * {
+   *   // Passes the notifications to the context that runs this function
+   *   hal::notifier::scope updates(data_ready,
+   *                                []() noexcept { disable_interrupt(); });
+   *   enable_interrupt();
+   *
+   *   while (true) {
+   *     std::ignore = updates.wait_for(100ms);
+   *     update_display();
+   *   }
+   * }
+   * ```
+   *
+   * Each call can wait for the full time again. If an operation has to finish
+   * within a certain time, pass a condition or use `wait_until()` instead.
+   * Otherwise, every notification gives the operation more time.
+   *
+   * A notification doesn't prove that an operation has finished, so check the
+   * hardware after each wait.
+   *
+   * @param p_timeout - the longest time to wait. If it's zero or negative, this
+   * returns immediately. See "Timing granularity" in the class description.
+   * @return true - a notification arrived, during this call or before it
+   * @return false - the time is up, and no notification arrived
    */
   [[nodiscard]] bool wait_for(time_duration p_timeout)
   {
@@ -153,16 +180,7 @@ public:
   }
 
   /**
-   * @brief Block until a condition is true or until the timeout has elapsed.
-   *
-   * Checks the condition right away, then again after each notification. The
-   * timeout covers the whole wait, however many notifications arrive. To do
-   * other work that counts toward the timeout before waiting, use `now()` and
-   * `wait_until()`.
-   *
-   * The condition is called by the waiting context, never from an interrupt.
-   *
-   * Usage:
+   * @brief Wait until a condition is true, but not longer than a certain time.
    *
    * ```cpp
    * if (not waiter.wait_for(10ms, [this]() { return is_finished(); })) {
@@ -170,12 +188,19 @@ public:
    * }
    * ```
    *
-   * @param p_timeout - how long to wait for the condition before giving up.
-   * The wait is never shorter, but may be longer: see "Timing granularity" in
-   * the class description.
-   * @param p_is_done - returns true once the wait is over
+   * This checks the condition at the start, after each notification, and when
+   * the time is up. Whatever makes the condition true must also call
+   * `notify()`. Otherwise, this waits for the full time.
+   *
+   * The time limit covers the whole wait, however many notifications arrive.
+   *
+   * @param p_timeout - the longest time to wait. If it's zero or negative, this
+   * only checks the condition. See "Timing granularity" in the class
+   * description.
+   * @param p_is_done - returns true once the wait is over. It's called by the
+   * context that waits, never from an interrupt.
    * @return true - the condition is true
-   * @return false - the timeout elapsed and the condition is still false
+   * @return false - the time is up, and the condition is still false
    */
   [[nodiscard]] bool wait_for(time_duration p_timeout,
                               callable<bool()> auto&& p_is_done)
@@ -190,23 +215,16 @@ public:
   }
 
   /**
-   * @brief Block until notified or until a deadline passes.
+   * @brief Wait for a notification, but not longer than until a deadline.
    *
-   * Same semantics as `wait()`, including the requirement to re-check
-   * hardware state after returning, but gives up at `p_deadline`.
-   *
-   * Make the deadline once and pass it to every call. Work done before a call
-   * counts toward it, and so does waiting for something else, for example with
-   * `sleep_for()` or by using another driver. Notifications don't move it,
-   * however many arrive. Calling `wait_for()` in a loop starts the time over
-   * on each call instead, so if notifications keep coming without finishing
-   * the operation, that loop never ends.
-   *
-   * Usage:
+   * Use this if several steps have to finish by the same deadline. Everything
+   * after the call to `now()` counts, including other work and other waits:
    *
    * ```cpp
+   * start_transfer();
    * auto const deadline = waiter.now() + 10ms;
    * prepare_next_block();
+   *
    * while (not is_finished()) {
    *   if (not waiter.wait_until(deadline)) {
    *     throw hal::timed_out(this);
@@ -214,15 +232,17 @@ public:
    * }
    * ```
    *
-   * If a notification is already latched, this returns true even after the
-   * deadline, so that an operation that finished in time isn't reported as a
-   * timeout because its context was busy.
+   * If a notification arrived before this call, this returns true, even if the
+   * deadline has passed. An operation that finished isn't reported as a timeout
+   * because the program was busy.
    *
-   * @param p_deadline - when to give up, on this waiter's clock. The wait never
-   * ends sooner, but may end later: see "Timing granularity" in the class
-   * description.
-   * @return true - a notification was received (or was already latched)
-   * @return false - the deadline passed without a notification
+   * A notification doesn't prove that an operation has finished, so check the
+   * hardware after each wait.
+   *
+   * @param p_deadline - when to stop waiting. See "Timing granularity" in the
+   * class description.
+   * @return true - a notification arrived, during this call or before it
+   * @return false - the deadline has passed, and no notification arrived
    */
   [[nodiscard]] bool wait_until(time_point p_deadline)
   {
@@ -230,14 +250,12 @@ public:
   }
 
   /**
-   * @brief Suspend the calling context for a duration.
+   * @brief Pause the calling context for an amount of time.
    *
-   * Notifications do not wake the context early. Under a provider with other
-   * contexts to run, the time is yielded to them.
+   * A notification doesn't end the sleep. It's kept for the next wait.
    *
-   * @param p_duration - the amount of time to sleep for. The sleep is never
-   * shorter, but may be longer: see "Timing granularity" in the class
-   * description.
+   * @param p_duration - how long to sleep. If it's zero or negative, this
+   * returns immediately. See "Timing granularity" in the class description.
    */
   void sleep_for(time_duration p_duration)
   {
@@ -245,10 +263,10 @@ public:
   }
 
   /**
-   * @brief Discard any latched notification.
+   * @brief Discard the notification that was kept, if there is one.
    *
-   * Called by `hal::notifier::scope` when an operation ends, so a notification
-   * that lands after a timeout cannot wake the next operation early.
+   * `hal::notifier::scope` calls this when an operation ends, so that a late
+   * notification can't end a wait of the next operation.
    */
   void clear() noexcept
   {
@@ -259,7 +277,21 @@ protected:
   ~waiter() = default;
 
 private:
+  /**
+   * @brief Implements `notify()`.
+   *
+   * End the wait, or keep one notification if the context isn't waiting.
+   * Interrupts call this at any time, including between the check for a
+   * notification and the start of a wait. The wait must still end.
+   */
   virtual void driver_notify() noexcept = 0;
+
+  /**
+   * @brief Implements `wait()`.
+   *
+   * Return once there is a notification, and discard it. If one was kept,
+   * return immediately.
+   */
   virtual void driver_wait() = 0;
 
   /**
@@ -273,22 +305,34 @@ private:
   /**
    * @brief Implements `wait_until()`.
    *
-   * If a notification is latched, discard it and return true, even if the
-   * deadline already passed. Check for that first. If the deadline has passed
-   * by then, return false and leave any later notification latched, so that
-   * frequent notifications can't keep a loop that calls this going forever.
+   * 1. If a notification was kept, discard it and return true, even if the
+   *    deadline has passed.
+   * 2. If the deadline has passed, return false. Keep a notification that
+   *    arrives after step 1. Otherwise, a loop that calls this could continue
+   *    forever if notifications arrive often enough.
+   * 3. Wait for a notification or the deadline.
    *
-   * A deadline may have been made part-way through a step of the clock that
-   * `now()` reads. Wait one step longer to make up for that, so the wait never
-   * ends early. A deadline before the clock's start has always passed.
+   * `now()` can be up to one step of its clock behind the real time, so wait
+   * for one step longer than the time that's left. Otherwise, the wait could
+   * end early. A deadline before the start of the clock has always passed.
    *
-   * @param p_deadline - when to give up
-   * @return true - a notification was received (or was already latched)
-   * @return false - the deadline passed without a notification
+   * @param p_deadline - when to stop waiting
+   * @return true - a notification arrived, during this call or before it
+   * @return false - the deadline has passed, and no notification arrived
    */
   virtual bool driver_wait_until(time_point p_deadline) = 0;
 
+  /**
+   * @brief Implements `sleep_for()`.
+   *
+   * Notifications don't end the sleep. Keep one that arrives for the next wait.
+   *
+   * @param p_duration - how long to sleep, rounded up to what the waiter can
+   * measure. Return immediately if it's zero or negative.
+   */
   virtual void driver_sleep_for(time_duration p_duration) = 0;
+
+  /// Implements `clear()`. Do nothing if no notification was kept.
   virtual void driver_clear() noexcept = 0;
 
   /// The deadline for a timeout that starts now. A timeout too long to fit
@@ -450,7 +494,7 @@ export void busy_wait_without_yielding_for(steady_clock& p_clock,
  * # Concurrency
  *
  * An operation can be completed by an interrupt, by another thread, or by
- * another core, as far as the waiter's provider supports it.
+ * another core, as far as the waiter supports it.
  *
  * The slot is a volatile pointer, not an atomic one, so no atomic support is
  * required from the target. `notify()` observes either the old or the new
@@ -503,9 +547,9 @@ public:
    *
    * On construction, stores `current_waiter()` into the notifier. On
    * destruction, runs the disarm action, detaches the waiter from the
-   * notifier, then clears any latched notification. Taking the disarm action
-   * here, rather than relying on the driver's own guard objects, guarantees the
-   * hardware is disarmed before the latch is cleared, regardless of the order
+   * notifier, then discards a notification that was kept. Taking the disarm
+   * action here, rather than relying on the driver's own guard objects,
+   * guarantees that the hardware is disarmed first, regardless of the order that
    * local variables are declared in.
    *
    * @tparam Disarm - a callable invoked with no arguments that stops the
@@ -560,10 +604,11 @@ public:
     scope& operator=(scope&&) = delete;
 
     /**
-     * @brief Disarm the hardware, detach the waiter, and clear the latch.
+     * @brief Disarm the hardware, detach the waiter, and discard a
+     * notification that was kept.
      *
-     * The waiter is detached before the latch is cleared, so an interrupt
-     * landing between the two cannot leave a stale notification behind.
+     * The waiter is detached first, so an interrupt that lands between the two
+     * can't leave a notification behind.
      */
     ~scope()
     {
@@ -573,9 +618,9 @@ public:
     }
 
     /**
-     * @brief Block until notified.
+     * @brief Wait for a notification, with no time limit.
      *
-     * See `waiter::wait()`. Re-check the hardware after this returns.
+     * See `waiter::wait()`. Check the hardware after this returns.
      */
     void wait()
     {
@@ -583,13 +628,13 @@ public:
     }
 
     /**
-     * @brief Block until notified or until the timeout elapses.
+     * @brief Wait for a notification, but not longer than a certain time.
      *
-     * See `waiter::wait_for()`. Re-check the hardware after this returns.
+     * See `waiter::wait_for()`. Check the hardware after this returns.
      *
-     * @param p_timeout - the maximum amount of time to wait for
-     * @return true - a notification was received
-     * @return false - the timeout elapsed without a notification
+     * @param p_timeout - the longest time to wait
+     * @return true - a notification arrived, during this call or before it
+     * @return false - the time is up, and no notification arrived
      */
     [[nodiscard]] bool wait_for(time_duration p_timeout)
     {
@@ -597,15 +642,16 @@ public:
     }
 
     /**
-     * @brief Block until a condition is true or until the timeout elapses.
+     * @brief Wait until a condition is true, but not longer than a certain
+     * time.
      *
-     * See `waiter::wait_for()`. The timeout covers the whole wait, and there's
-     * no need to re-check the hardware after this returns.
+     * See `waiter::wait_for()`. The condition is only checked again after a
+     * notification, so whatever makes it true must also call `notify()`.
      *
-     * @param p_timeout - the maximum amount of time to wait for
+     * @param p_timeout - the longest time to wait
      * @param p_is_done - returns true once the wait is over
      * @return true - the condition is true
-     * @return false - the timeout elapsed and the condition is still false
+     * @return false - the time is up, and the condition is still false
      */
     [[nodiscard]] bool wait_for(time_duration p_timeout,
                                 callable<bool()> auto&& p_is_done)
@@ -626,13 +672,13 @@ public:
     }
 
     /**
-     * @brief Block until notified or until a deadline passes.
+     * @brief Wait for a notification, but not longer than until a deadline.
      *
-     * See `waiter::wait_until()`. Re-check the hardware after this returns.
+     * See `waiter::wait_until()`. Check the hardware after this returns.
      *
-     * @param p_deadline - when to give up, for example `now() + 10ms`
-     * @return true - a notification was received
-     * @return false - the deadline passed without a notification
+     * @param p_deadline - when to stop waiting, for example `now() + 10ms`
+     * @return true - a notification arrived, during this call or before it
+     * @return false - the deadline has passed, and no notification arrived
      */
     [[nodiscard]] bool wait_until(waiter::time_point p_deadline)
     {
