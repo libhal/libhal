@@ -48,8 +48,8 @@ namespace hal::inline v5 {
  * Each context of execution, such as the main loop, a thread or a fiber, has
  * one waiter. `hal::current_waiter()` returns the waiter of the context that
  * calls it. What a wait does depends on the implementation. For example, a
- * bare-metal waiter puts the CPU to sleep, and an RTOS waiter runs other
- * threads.
+ * bare-metal waiter puts the CPU to sleep, and an RTOS waiter yields the
+ * thread, so that another one can run.
  *
  * # Lifetime
  *
@@ -60,8 +60,8 @@ namespace hal::inline v5 {
  *
  * # Timing granularity
  *
- * The implementation determines the resolution of every duration. For example,
- * an RTOS waiter might only be able to wait in steps of 1 ms.
+ * The implementation determines the resolution of the time duration. For
+ * example, an RTOS waiter might only be able to wait in steps of 1 ms.
  *
  * Durations are always rounded up, so a wait for 2.5 ms then takes 3 ms. A
  * timeout never ends early, because that could fail an operation that would
@@ -582,7 +582,6 @@ public:
      */
     scope(notifier& p_notifier, Disarm p_disarm)
       : m_notifier(&p_notifier)
-      , m_waiter(&current_waiter())
       , m_disarm(std::move(p_disarm))
     {
 #if defined(__cpp_contracts)
@@ -592,7 +591,7 @@ public:
         std::terminate();
       }
 #endif
-      m_notifier->m_waiter = m_waiter;
+      m_notifier->m_waiter = &current_waiter();
       // Pairs with the fence in notify(). Another core sees the waiter before
       // this one checks whether the operation is done.
       std::atomic_thread_fence(std::memory_order_seq_cst);
@@ -613,8 +612,9 @@ public:
     ~scope()
     {
       m_disarm();
+      waiter* const waiting = m_notifier->m_waiter;
       m_notifier->m_waiter = nullptr;
-      m_waiter->clear();
+      waiting->clear();
     }
 
     /**
@@ -624,7 +624,7 @@ public:
      */
     void wait()
     {
-      m_waiter->wait();
+      m_notifier->m_waiter->wait();
     }
 
     /**
@@ -638,7 +638,7 @@ public:
      */
     [[nodiscard]] bool wait_for(time_duration p_timeout)
     {
-      return m_waiter->wait_for(p_timeout);
+      return m_notifier->m_waiter->wait_for(p_timeout);
     }
 
     /**
@@ -656,7 +656,7 @@ public:
     [[nodiscard]] bool wait_for(time_duration p_timeout,
                                 callable<bool()> auto&& p_is_done)
     {
-      return m_waiter->wait_for(p_timeout, p_is_done);
+      return m_notifier->m_waiter->wait_for(p_timeout, p_is_done);
     }
 
     /**
@@ -668,7 +668,7 @@ public:
      */
     [[nodiscard]] waiter::time_point now()
     {
-      return m_waiter->now();
+      return m_notifier->m_waiter->now();
     }
 
     /**
@@ -682,12 +682,11 @@ public:
      */
     [[nodiscard]] bool wait_until(waiter::time_point p_deadline)
     {
-      return m_waiter->wait_until(p_deadline);
+      return m_notifier->m_waiter->wait_until(p_deadline);
     }
 
   private:
     notifier* m_notifier;
-    waiter* m_waiter;
     Disarm m_disarm;
   };
 
