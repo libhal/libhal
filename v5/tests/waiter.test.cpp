@@ -53,14 +53,15 @@ private:
     latched = false;
   }
 
-  hal::u64 driver_start_timeout(hal::time_duration p_timeout) override
+  time_point driver_now() override
   {
-    timeouts.push_back(p_timeout);
-    return 0;
+    return time_point{};
   }
 
-  bool driver_block_until(timeout&) override
+  bool driver_block_until(time_point p_deadline) override
   {
+    // Time stands still, so a deadline is as far away as its timeout
+    timeouts.push_back(p_deadline.time_since_epoch());
     if (on_block != nullptr) {
       on_block(*this);
     }
@@ -288,12 +289,12 @@ void notifier_test() noexcept
   };
 }
 
-/// A waiter with a single timer, like a bare-metal one. Time only passes when
-/// the context sleeps or works.
-class one_timer_waiter : public hal::blocking_waiter
+/// A waiter whose time only passes when the context waits or works.
+class fake_time_waiter : public hal::blocking_waiter
 {
 public:
-  hal::time_duration now{ 0 };
+  /// How much time has passed
+  hal::time_duration elapsed{ 0 };
   /// Notify each time this much time passes. Zero turns it off.
   hal::time_duration notify_period{ 0 };
   bool latched = false;
@@ -301,7 +302,7 @@ public:
   /// Let time pass without waiting, as if the context did other work.
   void work(hal::time_duration p_duration)
   {
-    for (auto const end = now + p_duration; now < end;) {
+    for (auto const end = elapsed + p_duration; elapsed < end;) {
       tick();
     }
   }
@@ -309,8 +310,8 @@ public:
 private:
   void tick()
   {
-    now += 1ms;
-    if ((notify_period != 0ms) and ((now % notify_period) == 0ms)) {
+    elapsed += 1ms;
+    if ((notify_period != 0ms) and ((elapsed % notify_period) == 0ms)) {
       latched = true;
     }
   }
@@ -328,9 +329,25 @@ private:
     latched = false;
   }
 
+  time_point driver_now() override
+  {
+    return time_point(elapsed);
+  }
+
+  bool driver_block_until(time_point p_deadline) override
+  {
+    // Wake up well before a deadline that is too far away to count up to
+    if (p_deadline == time_point::max()) {
+      latched = true;
+    }
+    while (not latched and time_point(elapsed) < p_deadline) {
+      tick();
+    }
+    return std::exchange(latched, false);
+  }
+
   void driver_sleep_for(hal::time_duration p_duration) override
   {
-    std::ignore = driver_start_timeout(p_duration);
     work(p_duration);
   }
 
@@ -338,103 +355,83 @@ private:
   {
     latched = false;
   }
-
-  hal::u64 driver_start_timeout(hal::time_duration p_timeout) override
-  {
-    m_timer_end = now + p_timeout;
-    m_timer_user++;
-    return m_timer_user;
-  }
-
-  bool driver_block_until(timeout& p_timeout) override
-  {
-    if (p_timeout.state != m_timer_user) {
-      p_timeout.state = driver_start_timeout(p_timeout.limit);
-    }
-    while (not latched and now < m_timer_end) {
-      tick();
-    }
-    if (not latched or
-        (now >= m_timer_end and std::exchange(p_timeout.late, true))) {
-      return false;
-    }
-    latched = false;
-    return true;
-  }
-
-  hal::time_duration m_timer_end{ 0 };
-  hal::u64 m_timer_user = 0;
 };
 
-void timeout_test() noexcept
+// A deadline is a plain value: it can be copied, and kept in a constant.
+static_assert(sizeof(hal::blocking_waiter::time_point) == sizeof(hal::i64));
+static_assert(std::is_trivially_copyable_v<hal::blocking_waiter::time_point>);
+
+void deadline_test() noexcept
 {
   using namespace boost::ut;
 
-  "one timeout covers every notification"_test = []() {
+  "one deadline covers every notification"_test = []() {
     // Setup
-    one_timer_waiter waiter;
+    fake_time_waiter waiter;
     waiter.notify_period = 3ms;
 
     // Exercise
-    auto limit = waiter.start_timeout(10ms);
+    auto const deadline = waiter.now() + 10ms;
     int wakeups = 0;
-    while (waiter.block_until(limit)) {
+    while (waiter.block_until(deadline)) {
       wakeups++;
     }
 
     // Verify
     expect(that % 3 == wakeups);
-    expect(waiter.now == 10ms);
+    expect(waiter.elapsed == 10ms);
   };
 
-  "work before block_until() counts toward the timeout"_test = []() {
+  "work before block_until() counts toward the deadline"_test = []() {
     // Setup
-    one_timer_waiter waiter;
+    fake_time_waiter waiter;
 
     // Exercise
-    auto limit = waiter.start_timeout(10ms);
+    auto const deadline = waiter.now() + 10ms;
     waiter.work(4ms);
-    bool const notified = waiter.block_until(limit);
+    bool const notified = waiter.block_until(deadline);
 
     // Verify
     expect(not notified);
-    expect(waiter.now == 10ms);
+    expect(waiter.elapsed == 10ms);
   };
 
-  "a notification latched when the time runs out counts once"_test = []() {
+  "another wait in between counts toward the deadline"_test = []() {
     // Setup
-    one_timer_waiter waiter;
+    fake_time_waiter waiter;
 
     // Exercise
-    auto limit = waiter.start_timeout(10ms);
+    auto const deadline = waiter.now() + 10ms;
+    waiter.sleep_for(4ms);
+    bool const slept_through = waiter.block_for(2ms);
+    bool const notified = waiter.block_until(deadline);
+
+    // Verify
+    expect(not slept_through);
+    expect(not notified);
+    expect(waiter.elapsed == 10ms);
+  };
+
+  "a latched notification counts after the deadline"_test = []() {
+    // Setup
+    fake_time_waiter waiter;
+
+    // Exercise
+    auto const deadline = waiter.now() + 10ms;
     waiter.notify();
     waiter.work(15ms);
-    bool const first = waiter.block_until(limit);
-    waiter.notify();
-    bool const second = waiter.block_until(limit);
+    bool const first = waiter.block_until(deadline);
+    bool const second = waiter.block_until(deadline);
 
     // Verify
     expect(first);
     expect(not second);
-  };
-
-  "another wait in between starts a single timer over"_test = []() {
-    // Setup
-    one_timer_waiter waiter;
-
-    // Exercise
-    auto limit = waiter.start_timeout(10ms);
-    waiter.sleep_for(4ms);
-    bool const notified = waiter.block_until(limit);
-
-    // Verify
-    expect(not notified);
-    expect(waiter.now == 14ms);
+    expect(waiter.elapsed == 15ms);
   };
 
   "block_for() without a condition uses the same functions"_test = []() {
     // Setup
-    one_timer_waiter waiter;
+    fake_time_waiter waiter;
 
     // Exercise
     bool const timed_out = not waiter.block_for(10ms);
@@ -444,26 +441,56 @@ void timeout_test() noexcept
     // Verify
     expect(timed_out);
     expect(notified);
-    expect(waiter.now == 10ms);
+    expect(waiter.elapsed == 10ms);
+  };
+
+  "block_for() doesn't wait for a timeout that isn't positive"_test = []() {
+    // Setup
+    fake_time_waiter waiter;
+    waiter.work(5ms);
+
+    // Exercise
+    bool const zero = waiter.block_for(0ms);
+    bool const negative = waiter.block_for(-10ms);
+    bool const lowest = waiter.block_for(hal::time_duration::min());
+
+    // Verify
+    expect(not zero);
+    expect(not negative);
+    expect(not lowest);
+    expect(waiter.elapsed == 5ms);
+  };
+
+  "block_for() caps a timeout that doesn't fit"_test = []() {
+    // Setup
+    fake_time_waiter waiter;
+    waiter.work(5ms);
+
+    // Exercise
+    // The waiter only notifies itself for the last deadline there is
+    bool const notified = waiter.block_for(hal::time_duration::max());
+
+    // Verify
+    expect(notified);
   };
 
   "block_for() returns true once its condition is true"_test = []() {
     // Setup
-    one_timer_waiter waiter;
+    fake_time_waiter waiter;
     waiter.notify_period = 3ms;
 
     // Exercise
     bool const done =
-      waiter.block_for(10ms, [&waiter]() { return waiter.now >= 5ms; });
+      waiter.block_for(10ms, [&waiter]() { return waiter.elapsed >= 5ms; });
 
     // Verify
     expect(done);
-    expect(waiter.now == 6ms);
+    expect(waiter.elapsed == 6ms);
   };
 
   "block_for() times out while its condition stays false"_test = []() {
     // Setup
-    one_timer_waiter waiter;
+    fake_time_waiter waiter;
     waiter.notify_period = 3ms;
 
     // Exercise
@@ -471,25 +498,25 @@ void timeout_test() noexcept
 
     // Verify
     expect(not done);
-    expect(waiter.now == 10ms);
+    expect(waiter.elapsed == 10ms);
   };
 
   "block_for() checks its condition once more at the end"_test = []() {
     // Setup
-    one_timer_waiter waiter;
+    fake_time_waiter waiter;
 
     // Exercise
     bool const done =
-      waiter.block_for(10ms, [&waiter]() { return waiter.now >= 7ms; });
+      waiter.block_for(10ms, [&waiter]() { return waiter.elapsed >= 7ms; });
 
     // Verify
     expect(done);
-    expect(waiter.now == 10ms);
+    expect(waiter.elapsed == 10ms);
   };
 
-  "a scope passes timeouts on to its waiter"_test = []() {
+  "a scope passes deadlines on to its waiter"_test = []() {
     // Setup
-    static one_timer_waiter waiter;
+    static fake_time_waiter waiter;
     waiter.notify_period = 3ms;
     auto const previous = hal::set_waiter_provider(
       []() -> hal::blocking_waiter& { return waiter; });
@@ -500,8 +527,8 @@ void timeout_test() noexcept
     bool done = true;
     {
       hal::notifier::scope operation(notifier, hal::notifier::no_disarm{});
-      auto limit = operation.start_timeout(10ms);
-      notified = operation.block_until(limit);
+      auto const deadline = operation.now() + 10ms;
+      notified = operation.block_until(deadline);
       done = operation.block_for(10ms, []() { return false; });
     }
     hal::set_waiter_provider(previous);
@@ -510,7 +537,7 @@ void timeout_test() noexcept
     expect(notified);
     expect(not done);
     // The first wait ends at the first notification, after 3 ms.
-    expect(waiter.now == 13ms);
+    expect(waiter.elapsed == 13ms);
   };
 }
 
@@ -573,6 +600,6 @@ int main()
 {
   waiter_provider_test();
   notifier_test();
-  timeout_test();
+  deadline_test();
   busy_wait_test();
 }
