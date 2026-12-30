@@ -223,9 +223,8 @@ export struct rotation_scale
  *
  * A rotation sensor reports its position as a count, and its scale as how
  * many counts make how many turns. Counts are exact and keep all of the
- * sensor's resolution, however far it turns. Converting them, to revolutions
- * as a `float` with `hal::to_revolutions()` or to anything else, is left to
- * the application, which knows what precision it needs.
+ * sensor's resolution, however far it turns. `hal::to_microdegrees()` converts
+ * a count to an angle.
  *
  * Examples of rotary encoder are:
  *
@@ -319,23 +318,42 @@ private:
 };
 
 /**
- * @brief Convert a rotation sensor's count to revolutions
+ * @brief Convert a rotation sensor's count to an angle
  *
- * A `float` keeps 24 bits, so past 16,777,216 counts the result loses whole
- * counts; keep the count for anything that must stay exact, such as odometry.
+ * The angle includes every full turn: 2.5 turns are 900 degrees. It rounds to
+ * the nearest microdegree. `hal::servo::position()` takes the same type, so a
+ * servo can follow a knob:
+ *
+ * ```cpp
+ * auto const scale = knob.scale();
+ * auto const angle = hal::to_microdegrees(knob.read(), scale);
+ * servo.position(angle);
+ * ```
+ *
+ * To get the number of turns as a `float`, convert the unit:
+ *
+ * ```cpp
+ * auto const turns = angle.in<float>(mp_units::angular::revolution);
+ * ```
  *
  * @param p_position - a count from `hal::rotation_sensor::read()`
  * @param p_scale - the sensor's `hal::rotation_sensor::scale()`
- * @return revolutions - the position in turns
+ * @return microdegrees - the angle from the sensor's zero
  */
-export [[nodiscard]] constexpr revolutions to_revolutions(
+export [[nodiscard]] constexpr microdegrees to_microdegrees(
   i64 p_position,
   rotation_scale p_scale)
 {
-  auto const turns =
-    (static_cast<float>(p_position) * static_cast<float>(p_scale.revolutions)) /
-    static_cast<float>(p_scale.counts);
-  return turns * mp_units::angular::revolution;
+  i64 const counts = p_scale.counts;
+  i64 const scale_angle = i64{ 360'000'000 } * p_scale.revolutions;
+
+  // Multiplying the whole position by the angle would overflow long before the
+  // result does. Only the counts that are left over need to be rounded.
+  i64 const whole = (p_position / counts) * scale_angle;
+  i64 const rest =
+    detail::rescale<i64>(p_position % counts, scale_angle, counts);
+
+  return (whole + rest) * si::micro<angular::degree>;
 }
 
 /**

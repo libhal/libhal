@@ -189,8 +189,8 @@ namespace hal::detail::inline v5 {
 /**
  * @brief p_value × p_numerator / p_denominator as `Rep`
  *
- * Integers round half away from zero. The arguments are constants in every
- * caller, so the compiler can turn the division into cheaper operations.
+ * Integers round half away from zero. If the numerator and the denominator are
+ * constants, the compiler can turn the division into cheaper operations.
  */
 template<class Rep>
 [[nodiscard]] constexpr Rep rescale(i64 p_value,
