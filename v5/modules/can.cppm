@@ -157,16 +157,24 @@ public:
   /**
    * @brief Send a can message over the can network
    *
+   * Returns once the driver has accepted the message, which can be before it is
+   * transmitted. Returning doesn't mean that another device received it.
+   *
+   * If the driver has no space for the message, it waits a short time for an
+   * earlier message to be transmitted.
+   *
    * @param p_message - a message to be sent over the can network
    * @throws hal::operation_not_permitted - or a derivative of this class, if
    *         the can device has entered the "bus-off" state. This can happen if
    *         a critical fault in the bus has occurred. A call to `bus_on()`
    *         will need to be issued to attempt to talk on the bus again. See
    *         `bus_on()` for more details.
-   * @throws hal::timed_out - if there was no room for the message within the
-   *         implementation's time limit. This can happen if earlier messages
-   *         can't be sent, for example, because no other device acknowledges
-   *         them.
+   * @throws hal::timed_out - if there is still no space after that time. The
+   *         bus is then either stuck, such as when no other device acknowledges
+   *         the messages, or too busy. This message isn't transmitted, and the
+   *         earlier ones keep waiting. Each driver documents how long it waits.
+   *         A driver that can't detect this, such as one for a USB adapter,
+   *         never throws it.
    */
   void send(can_message const& p_message)
   {
