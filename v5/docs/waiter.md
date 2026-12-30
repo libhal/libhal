@@ -1,12 +1,9 @@
 # waiter
 
-```{doxygenclass} hal::blocking_waiter
+```{doxygenclass} hal::waiter
 ```
 
 ```{doxygenclass} hal::notifier
-```
-
-```{doxygenclass} hal::waiter
 ```
 
 ```{doxygentypedef} hal::waiter_provider
