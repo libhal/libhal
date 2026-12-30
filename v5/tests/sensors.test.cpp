@@ -296,18 +296,61 @@ void rotation_sensor_test() noexcept
     expect(that % 3 == result.revolutions);
   };
 
-  "to_revolutions() converts counts with the scale"_test = [&]() {
+  "to_microdegrees() converts counts with the scale"_test = [&]() {
     // Setup
     constexpr hal::rotation_scale encoder{ .counts = 4'000, .revolutions = 1 };
     constexpr hal::rotation_scale potentiometer{ .counts = 16'384,
                                                  .revolutions = 3 };
+    constexpr hal::rotation_scale sevenths{ .counts = 7, .revolutions = 1 };
+    auto const angle = [](hal::i64 p_count, hal::rotation_scale p_scale) {
+      return hal::to_microdegrees(p_count, p_scale)
+        .numerical_value_in(hal::microdegrees::unit);
+    };
 
     // Exercise + Verify
-    expect((2.5f * rev) == hal::to_revolutions(10'000, encoder));
-    expect((-0.25f * rev) == hal::to_revolutions(-1'000, encoder));
-    // Full scale of a 12-bit, 270 degree potentiometer: 3/4 of a turn
-    expect((0.75f * rev) == hal::to_revolutions(4'096, potentiometer));
-    static_assert(hal::to_revolutions(0, encoder) == (0.0f * rev));
+    // 2.5 turns forward, and a quarter turn back
+    expect(that % 900'000'000 == angle(10'000, encoder));
+    expect(that % -90'000'000 == angle(-1'000, encoder));
+    // Full scale of a 12-bit, 270 degree potentiometer
+    expect(that % 270'000'000 == angle(4'096, potentiometer));
+    // 1/7 of a turn is 51.4285714... degrees, which rounds toward zero
+    expect(that % 51'428'571 == angle(1, sevenths));
+    expect(that % -51'428'571 == angle(-1, sevenths));
+    // 2/7 of a turn is 102.8571428... degrees, which rounds away from zero
+    expect(that % 102'857'143 == angle(2, sevenths));
+    expect(that % -102'857'143 == angle(-2, sevenths));
+    static_assert(hal::to_microdegrees(0, encoder) == hal::microdegrees{});
+  };
+
+  "to_microdegrees() doesn't overflow before its result does"_test = [&]() {
+    // Setup
+    constexpr hal::rotation_scale encoder{ .counts = 4'000, .revolutions = 1 };
+    // 25 billion turns and a quarter
+    constexpr hal::i64 count = (25'000'000'000 * 4'000) + 1'000;
+
+    // Exercise
+    auto const forward = hal::to_microdegrees(count, encoder);
+    auto const backward = hal::to_microdegrees(-count, encoder);
+
+    // Verify
+    constexpr hal::i64 expected = (25'000'000'000 * 360'000'000) + 90'000'000;
+    expect(that % expected ==
+           forward.numerical_value_in(hal::microdegrees::unit));
+    expect(that % -expected ==
+           backward.numerical_value_in(hal::microdegrees::unit));
+  };
+
+  "an angle converts to a fraction of a turn"_test = [&]() {
+    // Setup
+    constexpr hal::rotation_scale encoder{ .counts = 4'000, .revolutions = 1 };
+
+    // Exercise
+    auto const forward = hal::to_microdegrees(10'000, encoder);
+    auto const backward = hal::to_microdegrees(-1'000, encoder);
+
+    // Verify
+    expect(that % 2.5f == forward.in<float>(rev).numerical_value_in(rev));
+    expect(that % -0.25f == backward.in<float>(rev).numerical_value_in(rev));
   };
 }
 

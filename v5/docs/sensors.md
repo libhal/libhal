@@ -33,5 +33,5 @@
 ```{doxygenclass} hal::volt_sensor
 ```
 
-```{doxygenfunction} hal::to_revolutions
+```{doxygenfunction} hal::to_microdegrees
 ```
