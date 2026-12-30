@@ -549,8 +549,8 @@ public:
    * destruction, runs the disarm action, detaches the waiter from the
    * notifier, then discards a notification that was kept. Taking the disarm
    * action here, rather than relying on the driver's own guard objects,
-   * guarantees that the hardware is disarmed first, regardless of the order that
-   * local variables are declared in.
+   * guarantees that the hardware is disarmed first, regardless of the order
+   * that local variables are declared in.
    *
    * @tparam Disarm - a callable invoked with no arguments that stops the
    * hardware from notifying for this operation, typically by disabling an
