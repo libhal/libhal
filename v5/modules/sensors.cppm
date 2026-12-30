@@ -224,7 +224,7 @@ export struct rotation_scale
  * A rotation sensor reports its position as a count, and its scale as how
  * many counts make how many turns. Counts are exact and keep all of the
  * sensor's resolution, however far it turns. `hal::to_microdegrees()` converts
- * a count to an angle, and `hal::to_revolutions()` converts it to turns.
+ * a count to an angle.
  *
  * Examples of rotary encoder are:
  *
@@ -326,7 +326,14 @@ private:
  *
  * ```cpp
  * auto const scale = knob.scale();
- * servo.position(hal::to_microdegrees(knob.read(), scale));
+ * auto const angle = hal::to_microdegrees(knob.read(), scale);
+ * servo.position(angle);
+ * ```
+ *
+ * To get the number of turns as a `float`, convert the unit:
+ *
+ * ```cpp
+ * auto const turns = angle.in<float>(mp_units::angular::revolution);
  * ```
  *
  * @param p_position - a count from `hal::rotation_sensor::read()`
@@ -347,37 +354,6 @@ export [[nodiscard]] constexpr microdegrees to_microdegrees(
     detail::rescale<i64>(p_position % counts, scale_angle, counts);
 
   return (whole + rest) * si::micro<angular::degree>;
-}
-
-/**
- * @brief Convert a rotation sensor's count to revolutions
- *
- * Use `hal::to_microdegrees()` for an angle that keeps the part of a turn as an
- * integer.
- *
- * @tparam Rep - `hal::i64` (the default) rounds to whole revolutions; `float`
- * keeps the fraction, but it has 24 bits, so it loses single counts past
- * 16,777,216 counts
- * @param p_position - a count from `hal::rotation_sensor::read()`
- * @param p_scale - the sensor's `hal::rotation_sensor::scale()`
- * @return the position in revolutions
- */
-export template<sensor_conversion_rep Rep = i64>
-[[nodiscard]] constexpr quantity<angular::revolution, Rep> to_revolutions(
-  i64 p_position,
-  rotation_scale p_scale)
-{
-  if constexpr (std::floating_point<Rep>) {
-    // Multiplying first keeps results such as 2.5 turns exact
-    auto const turns =
-      (static_cast<Rep>(p_position) * static_cast<Rep>(p_scale.revolutions)) /
-      static_cast<Rep>(p_scale.counts);
-    return turns * angular::revolution;
-  } else {
-    return detail::rescale<Rep>(
-             p_position, p_scale.revolutions, p_scale.counts) *
-           angular::revolution;
-  }
 }
 
 /**

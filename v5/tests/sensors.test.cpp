@@ -340,37 +340,17 @@ void rotation_sensor_test() noexcept
            backward.numerical_value_in(hal::microdegrees::unit));
   };
 
-  "to_revolutions() rounds to whole turns"_test = [&]() {
+  "an angle converts to a fraction of a turn"_test = [&]() {
     // Setup
     constexpr hal::rotation_scale encoder{ .counts = 4'000, .revolutions = 1 };
-    constexpr hal::rotation_scale potentiometer{ .counts = 16'384,
-                                                 .revolutions = 3 };
-    auto const turns = [](hal::i64 p_count, hal::rotation_scale p_scale) {
-      return hal::to_revolutions(p_count, p_scale).numerical_value_in(rev);
-    };
 
-    // Exercise + Verify
-    expect(that % 2 == turns(9'999, encoder));
-    // Halves round away from zero
-    expect(that % 3 == turns(10'000, encoder));
-    expect(that % -3 == turns(-10'000, encoder));
-    expect(that % 0 == turns(-1'000, encoder));
-    expect(that % 3 == turns(16'384, potentiometer));
-    static_assert(std::same_as<decltype(turns(0, encoder)), hal::i64>);
-  };
+    // Exercise
+    auto const forward = hal::to_microdegrees(10'000, encoder);
+    auto const backward = hal::to_microdegrees(-1'000, encoder);
 
-  "to_revolutions<float>() keeps the fraction"_test = [&]() {
-    // Setup
-    constexpr hal::rotation_scale encoder{ .counts = 4'000, .revolutions = 1 };
-    constexpr hal::rotation_scale potentiometer{ .counts = 16'384,
-                                                 .revolutions = 3 };
-
-    // Exercise + Verify
-    expect((2.5f * rev) == hal::to_revolutions<float>(10'000, encoder));
-    expect((-0.25f * rev) == hal::to_revolutions<float>(-1'000, encoder));
-    // Full scale of a 12-bit, 270 degree potentiometer: 3/4 of a turn
-    expect((0.75f * rev) == hal::to_revolutions<float>(4'096, potentiometer));
-    static_assert(hal::to_revolutions<float>(0, encoder) == (0.0f * rev));
+    // Verify
+    expect(that % 2.5f == forward.in<float>(rev).numerical_value_in(rev));
+    expect(that % -0.25f == backward.in<float>(rev).numerical_value_in(rev));
   };
 }
 
