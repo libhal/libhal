@@ -194,47 +194,6 @@ auto const volts = hal::to_volts<float>(reading);    // 3.312 V
 ```{doxygenconcept} hal::sensor_conversion_rep
 ```
 
-## Floating point quantities
-
-These aliases hold a `float`. No interface takes or returns them. They are for
-calculations in an application.
-
-```{doxygentypedef} hal::common_rep_t
-```
-
-```{doxygentypedef} hal::acceleration
-```
-
-```{doxygentypedef} hal::velocity
-```
-
-```{doxygentypedef} hal::amperes
-```
-
-```{doxygentypedef} hal::volts
-```
-
-```{doxygentypedef} hal::kelvin
-```
-
-```{doxygentypedef} hal::revolutions
-```
-
-```{doxygentypedef} hal::angular_velocity
-```
-
-```{doxygentypedef} hal::rpm
-```
-
-```{doxygentypedef} hal::meters
-```
-
-```{doxygentypedef} hal::teslas
-```
-
-```{doxygentypedef} hal::newton_meter
-```
-
 ## Percentages and scales
 
 The percentage types and `hal::scale` provide libhal's own representation for
