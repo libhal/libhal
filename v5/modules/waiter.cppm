@@ -30,13 +30,13 @@ namespace hal::inline v5 {
  * waiting, it's kept, and the next wait returns immediately. Only one is kept,
  * however many arrive.
  *
- * | To wait for | Use |
- * | --- | --- |
- * | An amount of time | `sleep_for()` |
- * | A notification | `wait()` |
- * | A notification, but not longer than a certain time | `wait_for(time)` |
+ * | To wait for                           | Use                         |
+ * | ------------------------------------- | --------------------------- |
+ * | An amount of time                     | `sleep_for()`               |
+ * | A notification                        | `wait()`                    |
+ * | A notification, with a time limit     | `wait_for(time)`            |
  * | An event, such as a finished transfer | `wait_for(time, condition)` |
- * | Several steps that share one deadline | `now()` and `wait_until()` |
+ * | Several steps that share one deadline | `now()` and `wait_until()`  |
  *
  * Most code doesn't use a waiter directly:
  *
