@@ -70,17 +70,11 @@ export using isize = std::intptr_t;
 /// Signed integer capable of holding a pointer.
 export using iptr = std::intptr_t;
 
-/// Floating-point representation of `hal::revolutions`.
-export using common_rep_t = float;
-
 /// Type for frequency represented in hertz. We use u32 because sub 1-hertz
 /// frequencies are seldom used in application. In general, the whole number
 /// part of a frequency is more important than the decimal parts, so no need to
 /// pay for floating point operations on frequency values.
 export using hertz = quantity<si::hertz, u32>;
-
-/// Type for angle represented in proportion of a revolution.
-export using revolutions = quantity<angular::revolution, common_rep_t>;
 
 /**
  * @brief Standard gravity, g, exactly 9.80665 m/s²
@@ -158,8 +152,8 @@ namespace hal::detail::inline v5 {
 /**
  * @brief p_value × p_numerator / p_denominator as `Rep`
  *
- * Integers round half away from zero. The arguments are constants in every
- * caller, so the compiler can turn the division into cheaper operations.
+ * Integers round half away from zero. If the numerator and the denominator are
+ * constants, the compiler can turn the division into cheaper operations.
  */
 template<class Rep>
 [[nodiscard]] constexpr Rep rescale(i64 p_value,

@@ -194,18 +194,6 @@ auto const volts = hal::to_volts<float>(reading);    // 3.312 V
 ```{doxygenconcept} hal::sensor_conversion_rep
 ```
 
-## Floating point quantities
-
-`hal::to_revolutions()` returns turns as a `float`. No interface takes or
-returns one. To get another quantity as a `float`, use its conversion function,
-such as `hal::to_volts<float>(reading)`.
-
-```{doxygentypedef} hal::common_rep_t
-```
-
-```{doxygentypedef} hal::revolutions
-```
-
 ## Percentages and scales
 
 The percentage types and `hal::scale` provide libhal's own representation for
