@@ -197,7 +197,7 @@ auto const volts = hal::to_volts<float>(reading);    // 3.312 V
 ## Floating point quantities
 
 These aliases hold a `float`. No interface takes or returns them. They are for
-calculations in an application, and `hal::to_revolutions()` returns one.
+calculations in an application, and `hal::to_revolutions<float>()` returns one.
 
 ```{doxygentypedef} hal::common_rep_t
 ```
