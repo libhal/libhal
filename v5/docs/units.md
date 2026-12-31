@@ -203,6 +203,9 @@ auto const volts = hal::to_volts<float>(reading);    // 3.312 V
 ```{doxygenfunction} hal::to_celsius
 ```
 
+```{doxygenfunction} hal::to_millicelsius
+```
+
 ```{doxygenconcept} hal::sensor_conversion_rep
 ```
 

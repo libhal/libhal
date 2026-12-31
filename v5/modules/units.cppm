@@ -614,6 +614,33 @@ to_celsius(nanokelvin p_temperature)
 }
 
 /**
+ * @brief A temperature in thousandths of a degree Celsius, as a plain number
+ *
+ * For printing a fraction of a degree without floating point math:
+ *
+ * ```cpp
+ * // 23.4375 °C is 23,438
+ * auto const temperature = hal::to_millicelsius<hal::i32>(sensor.read());
+ * ```
+ *
+ * The result has no unit, unlike that of `hal::to_celsius()`, so don't
+ * calculate with it. Use the reading for that.
+ *
+ * @tparam Rep - `hal::i64` (the default) and other integers round to the
+ * nearest thousandth of a degree; `float` keeps the fraction. A `hal::i32` is
+ * large enough for up to about ±2.1 million °C.
+ * @param p_temperature - a reading
+ * @return the temperature in thousandths of a degree Celsius
+ */
+export template<sensor_conversion_rep Rep = i64>
+[[nodiscard]] constexpr Rep to_millicelsius(nanokelvin p_temperature)
+{
+  auto const from_zero = p_temperature - zero_celsius;
+  return detail::rescale<Rep>(
+    from_zero.numerical_value_in(from_zero.unit), 1, 1'000'000);
+}
+
+/**
  * @brief A value on a scale, from `lower` to `upper`
  *
  * Converts into a `hal::upercent` or `hal::spercent`, so an API that takes a
