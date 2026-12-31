@@ -143,11 +143,11 @@ export inline constexpr nanokelvin zero_celsius =
  * 1 K, so this doesn't add the 273.15 K between 0 °C and absolute zero. Use
  * `hal::celsius()` for a temperature.
  *
- * A driver can multiply the step of its sensor by a raw reading:
- *
  * ```cpp
- * constexpr hal::nanokelvin step = hal::celsius_difference(0.0625);
- * return hal::zero_celsius + (raw * step);
+ * // Turn the fan off once it's 5 °C colder than the limit
+ * if (sensor.read() < (limit - hal::celsius_difference(5))) {
+ *   fan.level(false);
+ * }
  * ```
  *
  * @param p_degrees - whole degrees Celsius, up to about ±9.2 billion
@@ -164,8 +164,14 @@ export [[nodiscard]] constexpr nanokelvin celsius_difference(
 /**
  * @brief A difference between two temperatures, with a fraction of a degree
  *
- * Only takes constants, such as `hal::celsius_difference(0.0625)`. The compiler
- * calculates the result, so the program does no floating point math.
+ * Only takes constants. The compiler calculates the result, so the program does
+ * no floating point math. A driver can multiply the step of its sensor by a raw
+ * reading:
+ *
+ * ```cpp
+ * constexpr hal::nanokelvin step = hal::celsius_difference(0.0625);
+ * return hal::zero_celsius + (raw * step);
+ * ```
  *
  * @param p_degrees - degrees Celsius, up to about ±9.2 billion
  * @return the difference, rounded to the nearest nanokelvin
@@ -202,8 +208,14 @@ export [[nodiscard]] constexpr nanokelvin celsius(std::integral auto p_degrees)
 /**
  * @brief A temperature with a fraction of a degree as a temperature reading
  *
- * Only takes constants, such as `hal::celsius(36.6)`. The compiler calculates
- * the result, so the program does no floating point math.
+ * Only takes constants. The compiler calculates the result, so the program does
+ * no floating point math:
+ *
+ * ```cpp
+ * if (sensor.read() > hal::celsius(37.5)) {
+ *   fan.level(true);
+ * }
+ * ```
  *
  * @param p_degrees - degrees Celsius, up to about ±8.9 billion
  * @return the temperature, rounded to the nearest nanokelvin
