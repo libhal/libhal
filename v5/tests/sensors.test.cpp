@@ -635,6 +635,24 @@ void temperature_sensor_test() noexcept
                                .quantity_from(si::absolute_zero)
                                .numerical_value_in(mK));
   };
+
+  "to_millicelsius() returns a plain number"_test = [&]() {
+    // Exercise
+    auto const freezing = hal::to_millicelsius(hal::celsius(0));
+    auto const warm = hal::to_millicelsius(hal::celsius(23.4375));
+    auto const cold = hal::to_millicelsius(hal::celsius(-0.5));
+    auto const small = hal::to_millicelsius<hal::i32>(hal::celsius(-40));
+    auto const fraction = hal::to_millicelsius<float>(hal::celsius(0.0625));
+
+    // Verify
+    static_assert(std::same_as<decltype(warm), hal::i64 const>);
+    static_assert(std::same_as<decltype(small), hal::i32 const>);
+    expect(that % 0 == freezing);
+    expect(that % 23'438 == warm);
+    expect(that % -500 == cold);
+    expect(that % -40'000 == small);
+    expect(that % std::abs(fraction - 62.5f) < 0.0001f);
+  };
 }
 
 // =============================================================================
