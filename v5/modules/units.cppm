@@ -143,12 +143,11 @@ export inline constexpr nanokelvin zero_celsius =
  * 1 K, so this doesn't add the 273.15 K between 0 °C and absolute zero. Use
  * `hal::celsius()` for a temperature.
  *
- * Divide it by a constant for a fraction of a degree:
+ * A driver can multiply the step of its sensor by a raw reading:
  *
  * ```cpp
- * // The sensor's steps are 1/16 °C
- * constexpr hal::nanokelvin step = hal::celsius_difference(1) / 16;
- * return hal::zero_celsius + (steps * step);
+ * constexpr hal::nanokelvin step = hal::celsius_difference(0.0625);
+ * return hal::zero_celsius + (raw * step);
  * ```
  *
  * @param p_degrees - whole degrees Celsius, up to about ±9.2 billion
@@ -160,6 +159,22 @@ export [[nodiscard]] constexpr nanokelvin celsius_difference(
   constexpr i64 nanokelvin_per_degree = 1'000'000'000;
   return delta<si::nano<si::kelvin>>(static_cast<i64>(p_degrees) *
                                      nanokelvin_per_degree);
+}
+
+/**
+ * @brief A difference between two temperatures, with a fraction of a degree
+ *
+ * Only takes constants, such as `hal::celsius_difference(0.0625)`. The compiler
+ * calculates the result, so the program does no floating point math.
+ *
+ * @param p_degrees - degrees Celsius, up to about ±9.2 billion
+ * @return the difference, rounded to the nearest nanokelvin
+ */
+export [[nodiscard]] consteval nanokelvin celsius_difference(double p_degrees)
+{
+  double const value = p_degrees * 1e9;
+  double const half = (value < 0) ? -0.5 : 0.5;
+  return delta<si::nano<si::kelvin>>(static_cast<i64>(value + half));
 }
 
 /**
@@ -180,6 +195,20 @@ export [[nodiscard]] constexpr nanokelvin celsius_difference(
  * @return the temperature in nanokelvin, counted from absolute zero
  */
 export [[nodiscard]] constexpr nanokelvin celsius(std::integral auto p_degrees)
+{
+  return zero_celsius + celsius_difference(p_degrees);
+}
+
+/**
+ * @brief A temperature with a fraction of a degree as a temperature reading
+ *
+ * Only takes constants, such as `hal::celsius(36.6)`. The compiler calculates
+ * the result, so the program does no floating point math.
+ *
+ * @param p_degrees - degrees Celsius, up to about ±8.9 billion
+ * @return the temperature, rounded to the nearest nanokelvin
+ */
+export [[nodiscard]] consteval nanokelvin celsius(double p_degrees)
 {
   return zero_celsius + celsius_difference(p_degrees);
 }

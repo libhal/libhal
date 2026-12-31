@@ -39,3 +39,16 @@ void integer_is_not_a_power(hal::i16 p_raw)
   // expected-error@+1 {{no viable conversion}}
   [[maybe_unused]] hal::spercent16 const power = p_raw;
 }
+
+// A fraction has to be a constant, so that the compiler does the math.
+hal::nanokelvin celsius_from_variable(double p_degrees)
+{
+  // expected-error@+1 {{is not a constant expression}}
+  return hal::celsius(p_degrees);
+}
+
+hal::nanokelvin celsius_difference_from_variable(float p_degrees)
+{
+  // expected-error@+1 {{is not a constant expression}}
+  return hal::celsius_difference(p_degrees);
+}

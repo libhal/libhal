@@ -114,10 +114,16 @@ run time is slow on 32-bit microcontrollers.
 ```{doxygenvariable} hal::zero_celsius
 ```
 
-```{doxygenfunction} hal::celsius
+```{doxygenfunction} hal::celsius(std::integral auto)
 ```
 
-```{doxygenfunction} hal::celsius_difference
+```{doxygenfunction} hal::celsius(double)
+```
+
+```{doxygenfunction} hal::celsius_difference(std::integral auto)
+```
+
+```{doxygenfunction} hal::celsius_difference(double)
 ```
 
 ```{cpp:struct} hal::standard_gravity
