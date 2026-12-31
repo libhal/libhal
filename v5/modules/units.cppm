@@ -123,24 +123,107 @@ export using micronewton_meters =
 export using micropascals = quantity<si::micro<si::pascal>, i64>;
 /// Temperature in whole nanokelvin, counted from absolute zero: 0 °C is
 /// 273,150,000,000 nK, and the largest value is about 9.2 billion K. Kelvin
-/// is an offset unit in mp-units, so construct one with
-/// `mp_units::delta<si::nano<si::kelvin>>(value)`, not `value * unit`.
+/// is an offset unit in mp-units, so `value * unit` doesn't work. Construct one
+/// with `hal::celsius()`, or with `mp_units::delta<si::nano<si::kelvin>>()`.
 export using nanokelvin = quantity<si::nano<si::kelvin>, i64>;
 
 /**
  * @brief 0 °C as a temperature reading: 273,150,000,000 nK
  *
- * Add it to a difference in degrees Celsius to get a reading:
- *
- * ```cpp
- * using namespace mp_units::si::unit_symbols;
- * constexpr hal::nanokelvin one_degree = mp_units::delta<deg_C>(1);
- * return hal::zero_celsius + (degrees * one_degree);
- * ```
+ * `hal::celsius()` makes a reading from any other temperature.
  */
 export inline constexpr nanokelvin zero_celsius =
   (si::ice_point + delta<si::degree_Celsius>(i64{ 0 }))
     .quantity_from(si::absolute_zero);
+
+/**
+ * @brief A difference between two temperatures, in degrees Celsius
+ *
+ * Add it to a temperature, or subtract it from one. A difference of 1 °C is
+ * 1 K, so this doesn't add the 273.15 K between 0 °C and absolute zero. Use
+ * `hal::celsius()` for a temperature.
+ *
+ * ```cpp
+ * // Turn the fan off once it's 5 °C colder than the limit
+ * if (sensor.read() < (limit - hal::celsius_difference(5))) {
+ *   fan.level(false);
+ * }
+ * ```
+ *
+ * @param p_degrees - whole degrees Celsius, up to about ±9.2 billion
+ * @return the difference in nanokelvin
+ */
+export [[nodiscard]] constexpr nanokelvin celsius_difference(
+  std::integral auto p_degrees)
+{
+  constexpr i64 nanokelvin_per_degree = 1'000'000'000;
+  return delta<si::nano<si::kelvin>>(static_cast<i64>(p_degrees) *
+                                     nanokelvin_per_degree);
+}
+
+/**
+ * @brief A difference between two temperatures, with a fraction of a degree
+ *
+ * Only takes constants. The compiler calculates the result, so the program does
+ * no floating point math. A driver can multiply the step of its sensor by a raw
+ * reading:
+ *
+ * ```cpp
+ * constexpr hal::nanokelvin step = hal::celsius_difference(0.0625);
+ * return hal::zero_celsius + (raw * step);
+ * ```
+ *
+ * @param p_degrees - degrees Celsius, up to about ±9.2 billion
+ * @return the difference, rounded to the nearest nanokelvin
+ */
+export [[nodiscard]] consteval nanokelvin celsius_difference(double p_degrees)
+{
+  double const value = p_degrees * 1e9;
+  double const half = (value < 0) ? -0.5 : 0.5;
+  return delta<si::nano<si::kelvin>>(static_cast<i64>(value + half));
+}
+
+/**
+ * @brief A temperature in degrees Celsius as a temperature reading
+ *
+ * Compare it with a reading, or return it from a driver:
+ *
+ * ```cpp
+ * if (sensor.read() > hal::celsius(30)) {
+ *   fan.level(true);
+ * }
+ * ```
+ *
+ * `hal::to_celsius()` converts a reading back. Use
+ * `hal::celsius_difference()` for how much warmer or colder something is.
+ *
+ * @param p_degrees - whole degrees Celsius, up to about ±8.9 billion
+ * @return the temperature in nanokelvin, counted from absolute zero
+ */
+export [[nodiscard]] constexpr nanokelvin celsius(std::integral auto p_degrees)
+{
+  return zero_celsius + celsius_difference(p_degrees);
+}
+
+/**
+ * @brief A temperature with a fraction of a degree as a temperature reading
+ *
+ * Only takes constants. The compiler calculates the result, so the program does
+ * no floating point math:
+ *
+ * ```cpp
+ * if (sensor.read() > hal::celsius(37.5)) {
+ *   fan.level(true);
+ * }
+ * ```
+ *
+ * @param p_degrees - degrees Celsius, up to about ±8.9 billion
+ * @return the temperature, rounded to the nearest nanokelvin
+ */
+export [[nodiscard]] consteval nanokelvin celsius(double p_degrees)
+{
+  return zero_celsius + celsius_difference(p_degrees);
+}
 
 /// The number types a sensor reading converts to: integers round to the
 /// nearest step, floating point keeps the fraction

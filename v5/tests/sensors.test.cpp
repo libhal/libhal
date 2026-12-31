@@ -563,6 +563,50 @@ void temperature_sensor_test() noexcept
     expect(temperature(233'150'000'000) == cold);
   };
 
+  "celsius() makes a reading from a temperature"_test = [&]() {
+    // Exercise
+    constexpr auto warm = hal::celsius(25);
+    constexpr auto cold = hal::celsius(-40);
+    constexpr auto from_unsigned = hal::celsius(hal::byte{ 200 });
+
+    // Verify
+    expect(hal::zero_celsius == hal::celsius(0));
+    expect(temperature(298'150'000'000) == warm);
+    expect(temperature(233'150'000'000) == cold);
+    expect(temperature(473'150'000'000) == from_unsigned);
+  };
+
+  "celsius_difference() has no offset"_test = [&]() {
+    // Exercise
+    constexpr auto difference = hal::celsius_difference(5);
+    constexpr auto negative = hal::celsius_difference(-5);
+    constexpr auto step = hal::celsius_difference(1) / 16;
+
+    // Verify
+    expect(temperature(5'000'000'000) == difference);
+    expect(temperature(-5'000'000'000) == negative);
+    expect(temperature(62'500'000) == step);
+    expect(hal::celsius(35) == hal::celsius(40) - difference);
+  };
+
+  "celsius functions take constants with a fraction"_test = [&]() {
+    // Exercise
+    // These are evaluated when the test is compiled
+    auto const body = hal::celsius(36.6);
+    auto const cold = hal::celsius(-0.1);
+    auto const step = hal::celsius_difference(0.0625);
+    auto const negative = hal::celsius_difference(-0.0625);
+    auto const smallest = hal::celsius_difference(0.000'000'001);
+
+    // Verify
+    expect(temperature(309'750'000'000) == body);
+    expect(temperature(273'050'000'000) == cold);
+    expect(temperature(62'500'000) == step);
+    expect(temperature(-62'500'000) == negative);
+    expect(temperature(1) == smallest);
+    expect(hal::celsius(30) == hal::celsius(30.0));
+  };
+
   "to_celsius() converts a reading to the Celsius scale"_test = [&]() {
     // Setup
     auto const freezing = temperature(273'150'000'000);
