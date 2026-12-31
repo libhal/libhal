@@ -123,24 +123,66 @@ export using micronewton_meters =
 export using micropascals = quantity<si::micro<si::pascal>, i64>;
 /// Temperature in whole nanokelvin, counted from absolute zero: 0 °C is
 /// 273,150,000,000 nK, and the largest value is about 9.2 billion K. Kelvin
-/// is an offset unit in mp-units, so construct one with
-/// `mp_units::delta<si::nano<si::kelvin>>(value)`, not `value * unit`.
+/// is an offset unit in mp-units, so `value * unit` doesn't work. Construct one
+/// with `hal::celsius()`, or with `mp_units::delta<si::nano<si::kelvin>>()`.
 export using nanokelvin = quantity<si::nano<si::kelvin>, i64>;
 
 /**
  * @brief 0 °C as a temperature reading: 273,150,000,000 nK
  *
- * Add it to a difference in degrees Celsius to get a reading:
- *
- * ```cpp
- * using namespace mp_units::si::unit_symbols;
- * constexpr hal::nanokelvin one_degree = mp_units::delta<deg_C>(1);
- * return hal::zero_celsius + (degrees * one_degree);
- * ```
+ * `hal::celsius()` makes a reading from any other temperature.
  */
 export inline constexpr nanokelvin zero_celsius =
   (si::ice_point + delta<si::degree_Celsius>(i64{ 0 }))
     .quantity_from(si::absolute_zero);
+
+/**
+ * @brief A difference between two temperatures, in degrees Celsius
+ *
+ * Add it to a temperature, or subtract it from one. A difference of 1 °C is
+ * 1 K, so this doesn't add the 273.15 K between 0 °C and absolute zero. Use
+ * `hal::celsius()` for a temperature.
+ *
+ * Divide it by a constant for a fraction of a degree:
+ *
+ * ```cpp
+ * // The sensor's steps are 1/16 °C
+ * constexpr hal::nanokelvin step = hal::celsius_difference(1) / 16;
+ * return hal::zero_celsius + (steps * step);
+ * ```
+ *
+ * @param p_degrees - whole degrees Celsius, up to about ±9.2 billion
+ * @return the difference in nanokelvin
+ */
+export [[nodiscard]] constexpr nanokelvin celsius_difference(
+  std::integral auto p_degrees)
+{
+  constexpr i64 nanokelvin_per_degree = 1'000'000'000;
+  return delta<si::nano<si::kelvin>>(static_cast<i64>(p_degrees) *
+                                     nanokelvin_per_degree);
+}
+
+/**
+ * @brief A temperature in degrees Celsius as a temperature reading
+ *
+ * Compare it with a reading, or return it from a driver:
+ *
+ * ```cpp
+ * if (sensor.read() > hal::celsius(30)) {
+ *   fan.level(true);
+ * }
+ * ```
+ *
+ * `hal::to_celsius()` converts a reading back. Use
+ * `hal::celsius_difference()` for how much warmer or colder something is.
+ *
+ * @param p_degrees - whole degrees Celsius, up to about ±8.9 billion
+ * @return the temperature in nanokelvin, counted from absolute zero
+ */
+export [[nodiscard]] constexpr nanokelvin celsius(std::integral auto p_degrees)
+{
+  return zero_celsius + celsius_difference(p_degrees);
+}
 
 /// The number types a sensor reading converts to: integers round to the
 /// nearest step, floating point keeps the fraction

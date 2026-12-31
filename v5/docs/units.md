@@ -114,6 +114,12 @@ run time is slow on 32-bit microcontrollers.
 ```{doxygenvariable} hal::zero_celsius
 ```
 
+```{doxygenfunction} hal::celsius
+```
+
+```{doxygenfunction} hal::celsius_difference
+```
+
 ```{cpp:struct} hal::standard_gravity
 The unit of `hal::micro_gravity`: standard gravity, g, exactly 9.80665 m/s².
 Accelerometer datasheets give their sensitivity in it.

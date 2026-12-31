@@ -563,6 +563,42 @@ void temperature_sensor_test() noexcept
     expect(temperature(233'150'000'000) == cold);
   };
 
+  "celsius() makes a reading from a temperature"_test = [&]() {
+    // Exercise
+    constexpr auto warm = hal::celsius(25);
+    constexpr auto cold = hal::celsius(-40);
+    constexpr auto from_unsigned = hal::celsius(hal::byte{ 200 });
+
+    // Verify
+    expect(hal::zero_celsius == hal::celsius(0));
+    expect(temperature(298'150'000'000) == warm);
+    expect(temperature(233'150'000'000) == cold);
+    expect(temperature(473'150'000'000) == from_unsigned);
+  };
+
+  "celsius_difference() has no offset"_test = [&]() {
+    // Exercise
+    constexpr auto difference = hal::celsius_difference(5);
+    constexpr auto negative = hal::celsius_difference(-5);
+    constexpr auto step = hal::celsius_difference(1) / 16;
+
+    // Verify
+    expect(temperature(5'000'000'000) == difference);
+    expect(temperature(-5'000'000'000) == negative);
+    expect(temperature(62'500'000) == step);
+    expect(hal::celsius(35) == hal::celsius(40) - difference);
+  };
+
+  "celsius functions only take whole numbers"_test = [&]() {
+    // A fraction would be lost without a warning
+    constexpr auto takes_float = [](auto p_value) {
+      return requires { hal::celsius(p_value); } or
+             requires { hal::celsius_difference(p_value); };
+    };
+    static_assert(not takes_float(36.6f));
+    static_assert(not takes_float(36.6));
+  };
+
   "to_celsius() converts a reading to the Celsius scale"_test = [&]() {
     // Setup
     auto const freezing = temperature(273'150'000'000);
