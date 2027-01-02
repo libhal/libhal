@@ -26,6 +26,7 @@ static_assert(std::is_base_of_v<hal::exception, hal::reusable_busy>);
 static_assert(
   std::is_base_of_v<hal::exception, hal::resource_unavailable_try_again>);
 static_assert(std::is_base_of_v<hal::exception, hal::broken_pipe>);
+static_assert(std::is_base_of_v<hal::exception, hal::no_buffer_space>);
 
 // Every thread reserves RAM for its exceptions, so the base class only holds
 // the vtable pointer, the instance and the error code. With 64-bit pointers,
@@ -126,6 +127,19 @@ void error_test()
     expect(&driver == error.instance());
     expect(std::string_view(error.what()) == "hal::broken_pipe");
     expect(that % 3 == error.progress);
+  };
+
+  "hal::no_buffer_space says that data was lost"_test = []() {
+    // Setup
+    int const driver = 0;
+
+    // Exercise
+    hal::no_buffer_space const error(&driver);
+
+    // Verify
+    expect(std::errc::no_buffer_space == error.error_code());
+    expect(&driver == error.instance());
+    expect(std::string_view(error.what()) == "hal::no_buffer_space");
   };
 
   "busy exceptions are hal::exceptions with their own names"_test = []() {

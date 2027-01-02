@@ -24,6 +24,9 @@
 ```{doxygenstruct} hal::message_size
 ```
 
+```{doxygenstruct} hal::no_buffer_space
+```
+
 ```{doxygenstruct} hal::no_such_device
 ```
 

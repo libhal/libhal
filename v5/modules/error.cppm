@@ -698,6 +698,57 @@ export struct message_size : public exception
 
 /**
  * @ingroup Error
+ * @brief Raised when data was lost because it arrived faster than it was read
+ *
+ * The name comes from POSIX's `ENOBUFS`: there was no space left to store the
+ * data.
+ *
+ * # When to raise this
+ *
+ * Raise this when data that the caller asked for is gone, because the buffer
+ * between its source and the caller was full. Either new data overwrote it, or
+ * it was never stored.
+ *
+ * For example, a serial port keeps storing bytes in its receive buffer while
+ * the program does something else. Code that reads those bytes in order raises
+ * this when the next one has been overwritten.
+ *
+ * Data that was damaged or lost on its way to the device raises `hal::io_error`
+ * instead. A message that can never fit raises `hal::message_size`.
+ *
+ * # How to recover from this?
+ *
+ * The lost data can't be read again, but the device still works:
+ *
+ * - Skip to a place where the data makes sense again, such as the start of the
+ *   next message, and continue there.
+ * - If the data came from a device that answers requests, ask for it again.
+ *
+ * If this happens often, read more often, use a larger buffer, or make the
+ * source send less.
+ */
+export struct no_buffer_space : public exception
+{
+  /**
+   * @brief Construct a new no_buffer_space exception
+   *
+   * @param p_instance - must point to the instance of the driver that threw
+   * this exception. If this was thrown from a free function pass nullptr.
+   */
+  no_buffer_space(void const* p_instance)
+    : exception(std::errc::no_buffer_space, p_instance)
+  {
+  }
+
+  /// @return char const* - "hal::no_buffer_space"
+  [[nodiscard]] char const* what() const noexcept final
+  {
+    return "hal::no_buffer_space";
+  }
+};
+
+/**
+ * @ingroup Error
  * @brief Raised when an operation is attempted on an unestablished connection.
  *
  * This error is typically encountered in network programming, serial
